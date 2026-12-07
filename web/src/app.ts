@@ -380,7 +380,11 @@ export class App {
     this.thinking = false;
     this.preview = null;
     this.hintSq = null;
-    if (mode === 'setup') this.review = null;
+    // L'analyse de partie ne tourne qu'en mode Analyse (sinon elle bloquerait Stockfish en mode Jouer).
+    if (mode !== 'analysis') {
+      this.review = null;
+      this.pendingReview = false;
+    }
     this.lines.clear();
     this.renderPanel();
     this.syncBoard();
@@ -727,6 +731,7 @@ export class App {
 
   private reviewStep(): void {
     const engine = this.engine;
+    if (this.mode !== 'analysis') this.review = null;
     if (!this.review || !engine) return;
     // De la fin vers le début : la table de hachage du moteur profite aux positions précédentes.
     const todo = this.reviewTodo();
