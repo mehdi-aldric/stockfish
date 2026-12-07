@@ -1,0 +1,65 @@
+# Analyse d'échecs · Stockfish 19 (PWA mobile)
+
+Application web d'analyse d'échecs pensée pour le téléphone : échiquier
+chessground, règles chess.js, moteur **Stockfish 19** (paquet npm `stockfish`)
+servi depuis vos propres fichiers, dans un Web Worker.
+
+## Structure
+
+```
+web/
+├── index.html                 Squelette (barre d'onglets, échiquier, panneau)
+├── vite.config.ts             Vite + Vitest, en-têtes COOP/COEP en dev/preview
+├── vercel.json / netlify.toml En-têtes COOP/COEP + cache pour la prod
+├── scripts/copy-engine.mjs    Copie les moteurs de node_modules/stockfish → public/engine (au build)
+├── public/
+│   ├── sw.js                  Service worker (hors ligne + ajoute COOP/COEP si l'hébergeur les oublie)
+│   ├── manifest.webmanifest   PWA installable
+│   └── icons/
+├── src/
+│   ├── main.ts                Démarrage + enregistrement du service worker
+│   ├── app.ts                 Contrôleur : modes Analyse / Placer / Jouer, panneaux, dialogues
+│   ├── settings.ts            Réglages persistés (localStorage)
+│   ├── chess/
+│   │   ├── setup.ts           Placement : FEN, roques, en passant, échecs, validation
+│   │   ├── notation.ts        UCI → SAN, notation française, formatage des lignes
+│   │   └── game.ts            Partie (annuler/rétablir, historique, PGN)
+│   ├── engine/
+│   │   ├── uci.ts             Parsing des lignes info/bestmove, évaluation
+│   │   ├── engine.ts          Pilote UCI : stop/bestmove, jamais d'analyse périmée
+│   │   └── loader.ts          Choix de la version, repli, cache du .wasm + progression
+│   ├── ui/icons.ts
+│   └── styles/app.css         Thèmes clair/sombre, échiquier bois, mobile d'abord
+└── tests/                     Vitest (51 tests)
+```
+
+## Développement
+
+```bash
+cd web
+npm install
+npm run dev        # http://localhost:5173 (et l'URL réseau affichée, pour le téléphone)
+npm test           # tests Vitest
+npm run build      # build de prod dans dist/
+npm run preview    # sert dist/ avec les en-têtes COOP/COEP
+```
+
+Sur le téléphone en Wi-Fi via `http://192.168.x.x:5173`, le navigateur ne
+considère pas la page comme sûre : pas d'isolation, donc moteur single-thread
+et pas de cache. C'est normal : en HTTPS (déploiement) tout est actif.
+
+## Moteur
+
+| Version | Fichier | Quand |
+|---|---|---|
+| Complète NNUE, multi-thread | `stockfish-19.js` + `.wasm` (99 Mo) | « Complète (max) » + page isolée |
+| Complète, 1 thread | `stockfish-19-single.*` | pas d'isolation cross-origin |
+| Lite, multi-thread | `stockfish-19-lite.*` (1,7 Mo) | défaut sur mobile, ou repli |
+| Lite, 1 thread | `stockfish-19-lite-single.*` | dernier repli |
+
+* Threads = `navigator.hardwareConcurrency - 1` quand `crossOriginIsolated` est vrai.
+* Mémoire faible (`deviceMemory` < 2 Go) → lite. Si une version échoue au chargement, la suivante est essayée automatiquement.
+* Le `.wasm` est téléchargé une seule fois (Cache API, barre de progression en Mo), puis lu depuis le cache.
+* Pendant le téléchargement de la complète, la lite continue d'analyser.
+
+Stockfish et stockfish.js sont sous licence GPLv3 (voir `public/engine/COPYING.txt` après le build).

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#f3efe8" />
+    <meta name="description" content="Analyse d'échecs sur mobile avec Stockfish 19 dans le navigateur" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Analyse" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <title>Analyse d'échecs · Stockfish 19</title>
+  </head>
+  <body data-mode="analysis">
+    <div id="app">
+      <header class="topbar">
+        <nav class="tabs" role="tablist" aria-label="Mode">
+          <button role="tab" data-action="mode" data-mode="analysis">Analyse</button>
+          <button role="tab" data-action="mode" data-mode="setup">Placer</button>
+          <button role="tab" data-action="mode" data-mode="play">Jouer</button>
+        </nav>
+        <button class="icon-btn" data-action="settings" aria-label="Réglages" id="settings-btn"></button>
+      </header>
+      <main class="board-area">
+        <div class="evalbar" id="evalbar" aria-hidden="true">
+          <div class="evalbar-white"></div>
+          <div class="evalbar-mid"></div>
+          <span class="evalbar-text"></span>
+        </div>
+        <div class="board-wrap">
+          <div id="board"></div>
+          <div id="promo" class="promo" hidden></div>
+        </div>
+      </main>
+      <section class="panel" id="panel"></section>
+    </div>
+    <dialog id="settings-dialog"></dialog>
+    <dialog id="io-dialog"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
