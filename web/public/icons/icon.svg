@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<defs><clipPath id="r"><rect width="512" height="512" rx="96"/></clipPath></defs>
-<g clip-path="url(#r)">
-<rect width="512" height="512" fill="#ecd7b3"/>
-<rect width="256" height="256" fill="#a87b55"/><rect x="256" y="256" width="256" height="256" fill="#a87b55"/>
-<g transform="translate(76 66) scale(8)"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zm5.433-9.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#000"/></g></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
+<radialGradient id="bg" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#fbf5e8"/><stop offset="1" stop-color="#eee0c2"/></radialGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9cf86"/><stop offset=".5" stop-color="#c9a24a"/><stop offset="1" stop-color="#a7802f"/></linearGradient>
+<linearGradient id="pw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a3f37"/><stop offset=".55" stop-color="#2b2420"/><stop offset="1" stop-color="#2b2420"/></linearGradient>
+</defs><rect width="512" height="512" fill="url(#bg)"/><rect x="28" y="28" width="456" height="456" rx="78" fill="none" stroke="url(#gold)" stroke-width="7"/>
+<rect x="44" y="44" width="424" height="424" rx="66" fill="none" stroke="url(#gold)" stroke-width="2" opacity=".7"/><g transform="translate(0 0) scale(1)">
+<circle cx="256" cy="168" r="60" fill="url(#pw)"/>
+<path d="M210 252 C210 304 166 338 154 382 L358 382 C346 338 302 304 302 252 Z" fill="url(#pw)"/>
+<rect x="186" y="232" width="140" height="26" rx="13" fill="url(#gold)"/>
+<rect x="134" y="380" width="244" height="40" rx="14" fill="url(#pw)"/>
+<rect x="134" y="380" width="244" height="9" rx="4.5" fill="url(#gold)"/>
+<path d="M232 132 a34 34 0 0 1 30 -16" stroke="#fff" stroke-opacity=".35" stroke-width="8" stroke-linecap="round" fill="none"/>
 </g></svg>
