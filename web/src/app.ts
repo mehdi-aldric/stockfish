@@ -375,7 +375,7 @@ export class App {
         <div id="engine-extra"></div>
         ${play ? '<div id="play-status" class="play-status"></div>' : '<ol class="lines" id="lines"></ol>'}
       </div>
-      <div class="controls" id="controls"></div>`;
+`;
   }
 
   private renderEngineHead(): void {
@@ -423,9 +423,19 @@ export class App {
     return /Stockfish\s+([\w.]+)/.exec(name)?.[1] ?? '19';
   }
 
+  /** Barre d'outils fixée en bas : navigation (Analyse/Jouer) ou actions de placement. */
   private renderControls(): void {
-    const c = $('#controls');
+    const c = $('#toolbar');
     if (!c) return;
+    if (this.mode === 'setup') {
+      const ok = validateSetup(this.setup).length === 0;
+      c.innerHTML = `
+        <button class="tb-btn" data-action="clear">${icons.trash}<span>Vider</span></button>
+        <button class="tb-btn" data-action="startpos">${icons.start}<span>Départ</span></button>
+        <button class="tb-btn" data-action="flip">${icons.flip}<span>Retourner</span></button>
+        <button class="tb-go ${ok ? '' : 'invalid'}" data-action="analyse-setup">Analyser →</button>`;
+      return;
+    }
     const g = this.game;
     const pv = this.preview;
     const canBack = pv ? true : g.canBack();
@@ -780,7 +790,7 @@ export class App {
       const l = this.lines.get(1);
       depth.textContent =
         this.mode === 'analysis' && l
-          ? `prof. ${l.info.depth}${l.info.seldepth ? '/' + l.info.seldepth : ''} · ${formatNps(l.info.nps)}`
+          ? `prof. ${l.info.depth} · ${formatNps(l.info.nps)}`
           : this.mode === 'analysis' && this.s.engineOn && this.loaded && !chess?.isGameOver()
             ? 'calcul…'
             : '';
@@ -872,11 +882,6 @@ export class App {
         ${row('black', tool('eraser', icons.eraser, 'Gomme'))}
       </div>
       <p class="hint" id="tool-hint"></p>
-      <div class="btn-row">
-        <button class="btn" data-action="clear">${icons.trash}<span>Vider</span></button>
-        <button class="btn" data-action="startpos">${icons.start}<span>Départ</span></button>
-        <button class="btn" data-action="flip">${icons.flip}<span>Retourner</span></button>
-      </div>
       <div class="card setup-opts">
         <div class="row"><span class="lbl">Trait</span>
           <div class="seg" role="group">
@@ -885,15 +890,14 @@ export class App {
           </div></div>
         <div class="row wrap"><span class="lbl">Roques</span>
           <div class="chips">
-            <button class="chip" data-action="castle" data-v="K">♔ O-O</button>
-            <button class="chip" data-action="castle" data-v="Q">♔ O-O-O</button>
-            <button class="chip" data-action="castle" data-v="k">♚ O-O</button>
-            <button class="chip" data-action="castle" data-v="q">♚ O-O-O</button>
+            <button class="chip" data-action="castle" data-v="K">O-O blanc</button>
+            <button class="chip" data-action="castle" data-v="Q">O-O-O blanc</button>
+            <button class="chip" data-action="castle" data-v="k">O-O noir</button>
+            <button class="chip" data-action="castle" data-v="q">O-O-O noir</button>
           </div></div>
         <label class="row"><span class="lbl">En passant</span><select id="ep-select"></select></label>
       </div>
-      <div id="setup-errors" class="setup-errors" aria-live="polite"></div>
-      <button class="btn primary big" data-action="analyse-setup">${icons.play}<span>Analyser cette position</span></button>`;
+      <div id="setup-errors" class="setup-errors" aria-live="polite"></div>`;
   }
 
   private renderSetupState(): void {
@@ -917,6 +921,7 @@ export class App {
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-action="castle"]')) {
       const k = b.dataset.v as keyof typeof possible;
       b.disabled = !possible[k];
+      b.title = possible[k] ? '' : 'Roi ou tour pas sur sa case de départ';
       b.setAttribute('aria-pressed', String(possible[k] && s.castling[k]));
     }
     const ep = $<HTMLSelectElement>('#ep-select');
@@ -934,6 +939,7 @@ export class App {
       box.innerHTML = errs.length
         ? `<ul>${errs.map(e => `<li>${esc(e)}</li>`).join('')}</ul>`
         : `<p class="ok">✓ Position valide</p>`;
+    this.renderControls();
   }
 
   private applyTool(key: Key): void {
