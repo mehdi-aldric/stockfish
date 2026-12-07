@@ -1,0 +1,57 @@
+import { type Quality } from './quality';
+
+export interface ReviewMove {
+  mover: 'white' | 'black';
+  /** Chances de gain des Blancs avant / après le coup, dans [-1, 1]. */
+  wcBefore: number;
+  wcAfter: number;
+  quality?: Quality;
+}
+
+export interface SideSummary {
+  /** Précision 0–100 (formule de Lichess), ou null sans coup. */
+  accuracy: number | null;
+  counts: Record<Quality, number>;
+  moves: number;
+}
+
+const emptyCounts = (): Record<Quality, number> => ({
+  brilliant: 0,
+  best: 0,
+  good: 0,
+  inaccuracy: 0,
+  mistake: 0,
+  blunder: 0,
+});
+
+/** Précision d'un coup d'après la perte de pourcentage de gain (Lichess). */
+export function moveAccuracy(winBefore: number, winAfter: number): number {
+  const loss = Math.max(0, winBefore - winAfter);
+  const a = 103.1668 * Math.exp(-0.04354 * loss) - 3.1669;
+  return Math.max(0, Math.min(100, a));
+}
+
+/** Bilan par camp : précision (moyenne arithmétique et harmonique) et nombre de coups par qualité. */
+export function summarize(moves: ReviewMove[]): Record<'white' | 'black', SideSummary> {
+  const out = {
+    white: { accuracy: null, counts: emptyCounts(), moves: 0 } as SideSummary,
+    black: { accuracy: null, counts: emptyCounts(), moves: 0 } as SideSummary,
+  };
+  const accs: Record<'white' | 'black', number[]> = { white: [], black: [] };
+  for (const m of moves) {
+    const sign = m.mover === 'white' ? 1 : -1;
+    const before = 50 + 50 * sign * m.wcBefore;
+    const after = 50 + 50 * sign * m.wcAfter;
+    accs[m.mover].push(moveAccuracy(before, after));
+    out[m.mover].moves++;
+    if (m.quality) out[m.mover].counts[m.quality]++;
+  }
+  for (const side of ['white', 'black'] as const) {
+    const a = accs[side];
+    if (!a.length) continue;
+    const mean = a.reduce((s, x) => s + x, 0) / a.length;
+    const harmonic = a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0);
+    out[side].accuracy = Math.round(((mean + harmonic) / 2) * 10) / 10;
+  }
+  return out;
+}

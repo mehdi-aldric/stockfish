@@ -25,6 +25,7 @@
           <button role="tab" data-action="mode" data-mode="setup">Placer</button>
           <button role="tab" data-action="mode" data-mode="play">Jouer</button>
         </nav>
+        <button class="icon-btn" data-action="games" aria-label="Importer une partie" id="games-btn"></button>
         <button class="icon-btn" data-action="settings" aria-label="Réglages" id="settings-btn"></button>
       </header>
       <main class="board-area">
@@ -44,6 +45,7 @@
     <dialog id="settings-dialog"></dialog>
     <dialog id="io-dialog"></dialog>
     <dialog id="end-dialog"></dialog>
+    <dialog id="games-dialog"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

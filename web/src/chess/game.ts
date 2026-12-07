@@ -38,6 +38,8 @@ export class Game {
   readonly startFen: string;
   readonly root: MoveNode;
   cur: MoveNode;
+  /** En-têtes du PGN importé (joueurs, Elo, résultat…). */
+  headers: Record<string, string> = {};
   private nextId = 1;
   private byId = new Map<number, MoveNode>();
 
@@ -226,6 +228,9 @@ export class Game {
       if (!game.play({ from: m.from, to: m.to, promotion: m.promotion as UciMove['promotion'] }))
         throw new Error(`Coup illégal dans le PGN : ${m.san}`);
     }
+    const h: Record<string, string> = {};
+    for (const [k, v] of Object.entries(chess.getHeaders())) if (v) h[k] = String(v);
+    game.headers = h;
     return game;
   }
 

@@ -124,7 +124,7 @@ svg {
   height: var(--topbar);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   padding: 4px var(--gap);
 }
 .tabs {
@@ -1418,6 +1418,208 @@ cg-board square.check {
   flex: 1;
 }
 
+/* ───────────── Joueurs & bilan ───────────── */
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+}
+.dot.w {
+  background: #fff;
+}
+.dot.b {
+  background: #24201b;
+}
+.players {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+}
+.players .pl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.players small,
+.glist small,
+.sum-side small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.pl-res {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+.pl-site {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+.summary {
+  padding: 10px 12px 6px;
+}
+.sum-grid {
+  display: grid;
+  grid-template-columns: 1fr minmax(64px, auto) minmax(64px, auto);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+.sum-title {
+  font-weight: 800;
+}
+.sum-side {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sum-lbl {
+  font-size: 14px;
+}
+.sum-lbl .q {
+  display: inline-block;
+  min-width: 20px;
+  margin: 0;
+}
+.sum-acc {
+  text-align: center;
+  font-size: 20px;
+  padding: 4px 0 6px;
+}
+.sum-n {
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+}
+.sum-n:disabled {
+  background: none;
+  color: var(--muted);
+  opacity: 0.6;
+}
+.summary p {
+  margin: 6px 0 0;
+}
+
+/* ───────────── Importer une partie ───────────── */
+.seg.wide {
+  display: flex;
+  width: 100%;
+  flex-wrap: nowrap;
+  margin-bottom: 10px;
+}
+.seg.wide button {
+  flex: 1;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.games-search {
+  display: flex;
+  gap: 6px;
+}
+.games-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* pas de zoom automatique sur iOS */
+}
+.games-sheet textarea {
+  font-size: 16px;
+}
+.glist {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.grow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.grow:active {
+  background: var(--surface-2);
+}
+.gres {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #fff;
+  font-weight: 800;
+}
+.g-win {
+  background: #5e9c3a;
+}
+.g-loss {
+  background: #c4473f;
+}
+.g-draw {
+  background: #8f877b;
+}
+.gmain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gmain b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.err {
+  color: var(--danger);
+}
+.btn.wide {
+  width: 100%;
+  justify-content: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   cg-board square.hint {
     animation: none;
@@ -1429,4 +1631,9 @@ cg-board square.check {
 }
 .graph-compact .graph-foot > .chip:only-child {
   flex: none;
+}
+.players[hidden],
+.summary[hidden],
+.graph[hidden] {
+  display: none;
 }

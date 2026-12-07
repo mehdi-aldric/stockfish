@@ -38,6 +38,8 @@ import {
 import { type InfoLine, type Score, evalPercent, formatNps, formatScore, toWhitePov, winningChances } from './engine/uci';
 import { type Settings, loadJSON, loadSettings, saveJSON, saveSettings } from './settings';
 import { type GraphPoint, graphSvg, pointAt } from './ui/graph';
+import { type Cursor, type OnlineGame, SOURCE_LABEL, SourceError, fetchGames, fetchMore } from './online/sources';
+import { type ReviewMove, summarize } from './chess/review';
 import { icons } from './ui/icons';
 import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
 import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardStyle, pieceUrl } from './ui/themes';
@@ -67,8 +69,15 @@ const pieceHtml = (p: Piece) => `<span class="cg-wrap mini"><piece class="${p.co
 const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 /** Profondeur minimale pour juger un coup. */
 const MIN_Q_DEPTH = 10;
-/** Profondeur de l'analyse de toute la partie. */
-const REVIEW_GO = 'depth 14 movetime 2500';
+/** Limites de l'analyse de toute la partie (par position). */
+const REVIEW_GO = { fast: 'depth 13 movetime 1000', precise: 'depth 18 movetime 3000' } as const;
+const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const shortDate = (ms: number) => {
+  const d = new Date(ms);
+  const y = d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${y}`;
+};
 /** Score compact pour la barre et les flèches : « 0.3 », « 12 », « M3 ». */
 function compactScore(s: Score, signed: boolean): string {
   if (s.type === 'mate') return `${signed && s.value < 0 ? '-' : ''}M${Math.abs(s.value)}`;
@@ -112,13 +121,24 @@ export class App {
   private review: { done: number; total: number } | null = null;
   /** Case de la pièce conseillée par « Indice » (mode Jouer). */
   private hintSq: Key | null = null;
+  /** Analyse de partie à lancer dès que le moteur est prêt. */
+  private pendingReview = false;
+  /** Écran « Importer » : parties en ligne chargées. */
+  private online: { games: OnlineGame[]; next: Cursor | null; loading: boolean; error: string; user: string } = {
+    games: [],
+    next: null,
+    loading: false,
+    error: '',
+    user: '',
+  };
   /** Aperçu d'une ligne du moteur (affichée sur l'échiquier sans être jouée). */
   private preview: { fen: string; uci: string[]; sans: string[]; fens: string[]; idx: number } | null = null;
 
   constructor() {
-    const saved = loadJSON<{ game: ReturnType<Game['toJSON']>; orientation: Color }>('game');
+    const saved = loadJSON<{ game: ReturnType<Game['toJSON']>; orientation: Color; headers?: Record<string, string> }>('game');
     try {
       this.game = saved ? Game.fromJSON(saved.game) : new Game();
+      this.game.headers = saved?.headers ?? {};
       this.orientation = saved?.orientation ?? 'white';
     } catch {
       this.game = new Game();
@@ -131,6 +151,7 @@ export class App {
 
   start(): void {
     $('#settings-btn').innerHTML = icons.settings;
+    $('#games-btn').innerHTML = icons.download;
     applyBoardStyle(this.s.boardTheme, this.s.pieceSet);
     unlockAudioOnGesture();
     this.applyTheme();
@@ -318,7 +339,7 @@ export class App {
   }
 
   private persist(): void {
-    saveJSON('game', { game: this.game.toJSON(), orientation: this.orientation });
+    saveJSON('game', { game: this.game.toJSON(), orientation: this.orientation, headers: this.game.headers });
   }
 
   private flip(): void {
@@ -400,7 +421,9 @@ export class App {
         </div>`
       : '';
     return `
+      <div class="players" id="players" hidden></div>
       <div class="graph card" id="graph" hidden></div>
+      <div class="summary card" id="summary" hidden></div>
       <div class="opening" id="opening"></div>
       <div class="moves" id="moves"></div>
       <div id="varbar" class="varbar"></div>
@@ -533,6 +556,8 @@ export class App {
     if (active) el.scrollLeft = active.offsetLeft - el.clientWidth / 2 + active.offsetWidth / 2;
     this.renderVarbar();
     this.renderGraph();
+    this.renderPlayers();
+    this.renderSummary();
     void this.renderOpening();
   }
 
@@ -646,7 +671,10 @@ export class App {
 
   /** Analyse chaque position de la ligne affichée (graphique + qualité des coups). */
   private startReview(): void {
-    if (!this.engine) return this.toast('Le moteur n’est pas encore prêt.');
+    if (!this.engine) {
+      this.pendingReview = true;
+      return this.toast('Analyse lancée dès que le moteur est prêt…');
+    }
     const todo = this.reviewTodo();
     if (!todo.length) return this.toast('Toute la partie est déjà analysée ✓');
     this.review = { done: 0, total: todo.length };
@@ -678,7 +706,7 @@ export class App {
     this.setOpt('MultiPV', 1);
     engine.analyse({
       fen,
-      go: REVIEW_GO,
+      go: REVIEW_GO[this.s.reviewSpeed],
       onInfo: info => this.captureEval(fen, info),
       onBestMove: () => {
         if (!this.review) return;
@@ -691,6 +719,225 @@ export class App {
         this.reviewStep();
       },
     });
+  }
+
+  // ───────────────────────── Bilan de partie ─────────────────────────
+
+  private renderPlayers(): void {
+    const el = $('#players');
+    if (!el) return;
+    const h = this.game.headers;
+    const named = (n?: string) => n && n !== '?' ? n : '';
+    const w = named(h.White);
+    const b = named(h.Black);
+    el.hidden = this.mode !== 'analysis' || (!w && !b);
+    if (el.hidden) return;
+    const elo = (e?: string) => (e && e !== '?' ? ` <small>${esc(e)}</small>` : '');
+    const res = h.Result && h.Result !== '*' ? h.Result.replace('1/2-1/2', '½-½') : '–';
+    const site = h.Site?.includes('chess.com') ? 'Chess.com' : h.Site?.includes('lichess') ? 'Lichess' : '';
+    el.innerHTML = `<span class="pl"><i class="dot w"></i>${esc(w || 'Blancs')}${elo(h.WhiteElo)}</span>
+      <b class="pl-res">${res}</b>
+      <span class="pl"><i class="dot b"></i>${esc(b || 'Noirs')}${elo(h.BlackElo)}</span>
+      ${site ? `<span class="pl-site">${site}</span>` : ''}`;
+  }
+
+  /** Coups de la ligne affichée avec leurs évaluations (null si incomplet). */
+  private reviewMoves(): Array<ReviewMove & { node: MoveNode }> | null {
+    const out: Array<ReviewMove & { node: MoveNode }> = [];
+    for (const n of this.game.line()) {
+      const before = this.evalOf(n.parent!.fen);
+      const after = this.evalOf(n.fen);
+      if (!before || !after || before.depth < MIN_Q_DEPTH || after.depth < MIN_Q_DEPTH) return null;
+      out.push({
+        node: n,
+        mover: this.turnOf(n.parent!.fen),
+        wcBefore: winningChances(before.score),
+        wcAfter: winningChances(after.score),
+        quality: this.qualityOf(n),
+      });
+    }
+    return out;
+  }
+
+  private renderSummary(): void {
+    const el = $('#summary');
+    if (!el) return;
+    const moves = this.mode === 'analysis' && this.game.line().length >= 2 ? this.reviewMoves() : null;
+    el.hidden = !moves;
+    if (!moves) return;
+    const sum = summarize(moves);
+    const h = this.game.headers;
+    const name = (n: string | undefined, d: string) => esc(n && n !== '?' ? n : d);
+    const acc = (a: number | null) => (a === null ? '–' : a.toFixed(1).replace('.', ','));
+    const cell = (q: Quality, c: 'white' | 'black') => {
+      const n = sum[c].counts[q];
+      return `<button class="sum-n" data-action="jump-q" data-q="${q}" data-c="${c}" ${n ? '' : 'disabled'}>${n}</button>`;
+    };
+    el.innerHTML = `
+      <div class="sum-grid">
+        <span class="sum-title">Bilan</span>
+        <span class="sum-side"><i class="dot w"></i>${name(h.White, 'Blancs')}</span>
+        <span class="sum-side"><i class="dot b"></i>${name(h.Black, 'Noirs')}</span>
+        <span class="sum-lbl">Précision</span>
+        <b class="sum-acc">${acc(sum.white.accuracy)}</b>
+        <b class="sum-acc">${acc(sum.black.accuracy)}</b>
+        ${Q_ORDER.map(
+          q => `<span class="sum-lbl"><span class="q" style="--qc:${QUALITY_INFO[q].color}">${QUALITY_INFO[q].symbol}</span> ${QUALITY_INFO[q].label}</span>
+            ${cell(q, 'white')}${cell(q, 'black')}`,
+        ).join('')}
+      </div>
+      <p class="muted small">Touchez un nombre pour aller au coup suivant de ce type.</p>`;
+  }
+
+  /** Va au prochain coup d'une qualité donnée pour un camp (en boucle). */
+  private jumpToQuality(q: Quality, c: 'white' | 'black'): void {
+    const hits = (this.reviewMoves() ?? []).filter(m => m.mover === c && m.quality === q).map(m => m.node);
+    if (!hits.length) return;
+    const next = hits.find(n => n.ply > this.game.cur.ply) ?? hits[0];
+    this.game.goto(next.id);
+    this.thinking = false;
+    this.afterPositionChange();
+  }
+
+  // ───────────────────────── Importer une partie ─────────────────────────
+
+  private openGames(): void {
+    const d = $<HTMLDialogElement>('#games-dialog');
+    this.renderGamesDialog();
+    if (!d.open) d.showModal();
+  }
+
+  private renderGamesDialog(): void {
+    const d = $<HTMLDialogElement>('#games-dialog');
+    const s = this.s;
+    const src = s.gamesSource;
+    const tabs = (['chesscom', 'lichess', 'text'] as const)
+      .map(
+        t =>
+          `<button data-action="games-src" data-v="${t}" aria-pressed="${src === t}">${t === 'text' ? 'PGN / FEN' : SOURCE_LABEL[t]}</button>`,
+      )
+      .join('');
+    let body: string;
+    if (src === 'text') {
+      body = `
+        <p class="muted small">Collez une partie (PGN, suite de coups comme « 1. e4 e5 2. Cf3 ») ou une position (FEN).</p>
+        <textarea id="games-text" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6…"></textarea>
+        <div class="btn-row">
+          <button class="btn" type="button" data-action="paste" data-src="games-text">${icons.paste}<span>Coller</span></button>
+          <button class="btn primary" type="button" data-action="games-load-text">${icons.bolt}<span>Analyser</span></button>
+        </div>`;
+    } else {
+      const user = src === 'chesscom' ? s.chesscomUser : s.lichessUser;
+      const o = this.online;
+      const list = o.games
+        .map((g, i) => {
+          const opp = g.userColor === 'white' ? g.black : g.white;
+          const oppElo = g.userColor === 'white' ? g.blackElo : g.whiteElo;
+          const badge = { win: ['+', 'Gagnée'], loss: ['−', 'Perdue'], draw: ['=', 'Nulle'] }[g.outcome];
+          return `<li><button type="button" class="grow" data-action="games-open" data-i="${i}">
+            <span class="gres g-${g.outcome}" title="${badge[1]}">${badge[0]}</span>
+            <span class="gmain"><b>${esc(opp)}${oppElo ? ` <small>${oppElo}</small>` : ''}</b>
+              <small>${esc(g.speed)} · ${shortDate(g.date)} · ${g.result.replace('1/2-1/2', '½-½')}</small></span>
+            <i class="dot ${g.userColor === 'white' ? 'w' : 'b'}" title="Vous aviez les ${g.userColor === 'white' ? 'Blancs' : 'Noirs'}"></i>
+          </button></li>`;
+        })
+        .join('');
+      const status = o.loading
+        ? '<p class="muted small">Chargement…</p>'
+        : o.error
+          ? `<p class="err small">${esc(o.error)}</p>`
+          : o.user && !o.games.length
+            ? '<p class="muted small">Aucune partie trouvée.</p>'
+            : !o.user
+              ? `<p class="muted small">Entrez votre pseudo ${SOURCE_LABEL[src]} : vos dernières parties terminées s'affichent. Aucun mot de passe n'est demandé.</p>`
+              : '';
+      body = `
+        <div class="games-search">
+          <input id="games-user" type="text" inputmode="text" autocapitalize="off" autocomplete="username" spellcheck="false"
+            placeholder="Pseudo ${SOURCE_LABEL[src]}" value="${esc(user)}" enterkeyhint="search">
+          <button class="btn primary" type="button" data-action="games-search">Rechercher</button>
+        </div>
+        ${status}
+        ${o.games.length ? `<ul class="glist">${list}</ul>` : ''}
+        ${o.next && !o.loading && o.games.length ? '<button class="btn wide" type="button" data-action="games-more">Parties plus anciennes</button>' : ''}`;
+    }
+    d.innerHTML = `
+      <div class="sheet games-sheet">
+        <header><h2>Importer une partie</h2><button class="icon-btn" type="button" data-action="close-dialog" aria-label="Fermer">${icons.close}</button></header>
+        <div class="seg wide" role="group">${tabs}</div>
+        <section>${body}</section>
+      </div>`;
+    const input = $<HTMLInputElement>('#games-user', d);
+    input?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.searchGames();
+      }
+    });
+  }
+
+  private async searchGames(more = false): Promise<void> {
+    const src = this.s.gamesSource;
+    if (src === 'text') return;
+    const o = this.online;
+    if (o.loading) return;
+    let user = o.user;
+    if (!more) {
+      user = ($<HTMLInputElement>('#games-user')?.value ?? '').trim();
+      if (!user) return this.toast('Entrez un pseudo.');
+      if (src === 'chesscom') this.s.chesscomUser = user;
+      else this.s.lichessUser = user;
+      this.save();
+      Object.assign(o, { games: [], next: null, user });
+    }
+    o.loading = true;
+    o.error = '';
+    this.renderGamesDialog();
+    try {
+      const page = more && o.next ? await fetchMore(o.next) : await fetchGames(src, user);
+      if (this.s.gamesSource !== src || o.user !== user) return;
+      o.games = more ? [...o.games, ...page.games] : page.games;
+      o.next = page.next;
+    } catch (e) {
+      o.error =
+        e instanceof SourceError ? e.message : `Impossible de joindre ${SOURCE_LABEL[src]} (${(e as Error).message}).`;
+    } finally {
+      o.loading = false;
+      if ($<HTMLDialogElement>('#games-dialog').open) this.renderGamesDialog();
+    }
+  }
+
+  /** Charge une partie importée, met le joueur en bas et lance l'analyse complète. */
+  private openImported(game: Game, color: Color | null): void {
+    this.review = null;
+    this.preview = null;
+    this.game = game;
+    this.game.toStart();
+    this.engine?.newGame();
+    if (color && this.orientation !== color) this.flip();
+    $<HTMLDialogElement>('#games-dialog').close();
+    if (this.mode !== 'analysis') this.setMode('analysis');
+    this.thinking = false;
+    this.afterPositionChange();
+    if (game.line().length >= 2) this.startReview();
+  }
+
+  private loadImportedText(): void {
+    const text = ($<HTMLTextAreaElement>('#games-text')?.value ?? '').trim();
+    if (!text) return this.toast('Collez d’abord une partie ou une FEN.');
+    const looksFen = /^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}(\s|$)/.test(text);
+    if (looksFen) {
+      if (this.loadFen(text)) $<HTMLDialogElement>('#games-dialog').close();
+      return;
+    }
+    let g: Game;
+    try {
+      g = Game.fromPgn(text);
+    } catch (e) {
+      return this.toast(`Partie illisible : ${(e as Error).message}`);
+    }
+    if (!g.line().length && !g.root.children.length) return this.toast('Aucun coup trouvé dans le texte.');
+    this.openImported(g, null);
   }
 
   private async renderOpening(): Promise<void> {
@@ -918,7 +1165,10 @@ export class App {
     this.engineNotes = notes;
     this.renderEngineHead();
     this.lines.clear();
-    this.analyse();
+    if (this.pendingReview && this.loaded && this.mode === 'analysis') {
+      this.pendingReview = false;
+      this.startReview();
+    } else this.analyse();
   }
 
   private get engine(): Engine | null {
@@ -1351,6 +1601,10 @@ export class App {
             ['fr', 'Cavalier = C'],
             ['en', 'Knight = N'],
           ])}</div>
+          <div class="row"><span class="lbl">Analyse de partie</span>${seg('review-speed', s.reviewSpeed, [
+            ['fast', 'Rapide'],
+            ['precise', 'Précise'],
+          ])}</div>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
             ['false', 'Non'],
@@ -1618,6 +1872,48 @@ export class App {
         break;
       case 'settings':
         this.openSettings();
+        break;
+      case 'games':
+        this.openGames();
+        break;
+      case 'close-dialog':
+        el.closest('dialog')?.close();
+        break;
+      case 'games-src':
+        if (v && v !== s.gamesSource) {
+          s.gamesSource = v as Settings['gamesSource'];
+          this.save();
+          Object.assign(this.online, { games: [], next: null, error: '', user: '', loading: false });
+          this.renderGamesDialog();
+        }
+        break;
+      case 'games-search':
+        void this.searchGames();
+        break;
+      case 'games-more':
+        void this.searchGames(true);
+        break;
+      case 'games-open': {
+        const g = this.online.games[Number(el.dataset.i)];
+        if (!g) break;
+        try {
+          this.openImported(Game.fromPgn(g.pgn), g.userColor);
+        } catch (err) {
+          this.toast(`Partie illisible : ${(err as Error).message}`);
+        }
+        break;
+      }
+      case 'games-load-text':
+        this.loadImportedText();
+        break;
+      case 'jump-q':
+        this.jumpToQuality(el.dataset.q as Quality, el.dataset.c as 'white' | 'black');
+        break;
+      case 'review-speed':
+        e.preventDefault();
+        s.reviewSpeed = v as Settings['reviewSpeed'];
+        this.save();
+        this.markSeg(el);
         break;
       case 'first':
       case 'back':

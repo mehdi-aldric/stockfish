@@ -7,7 +7,7 @@
  * - Chaque réponse reçoit COOP/COEP : même si l'hébergeur oublie ces en-têtes,
  *   la page devient « crossOriginIsolated » (Stockfish multi-thread).
  */
-const CACHE = 'app-v5';
+const CACHE = 'app-v6';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', event => {
@@ -65,6 +65,7 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
   if (url.pathname.endsWith('.wasm')) return;
   const fresh = req.mode === 'navigate' || url.pathname.endsWith('.json') || url.pathname.endsWith('.webmanifest');
   event.respondWith((fresh ? networkFirst(req) : cacheFirst(req)).then(isolate));

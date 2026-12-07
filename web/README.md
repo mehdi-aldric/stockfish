@@ -49,6 +49,13 @@ web/
   de gain, **graphique d'évaluation** (toucher = aller au coup, « Analyser toute
   la partie »), **nom de l'ouverture** (base Lichess chess-openings, CC0,
   `data/openings/` → `public/openings.json` au build).
+* **Importer une partie** (bouton ⤓ en haut) : vos dernières parties
+  **Chess.com** ou **Lichess** à partir du pseudo (API publiques, sans mot de
+  passe), ou un PGN / une suite de coups / une FEN collée. La partie s'ouvre de
+  votre côté et l'analyse complète démarre ; un **bilan** donne la précision de
+  chaque camp et le nombre de coups par qualité (toucher un nombre = aller au
+  coup). Si le navigateur refusait l'appel direct, l'app passe par le relais
+  `api/proxy.js` (fonction Vercel, limité à api.chess.com et lichess.org).
 * **Apparence** : échiquiers Bois/Vert/Bleu/Marbre, pièces Classique (cburnett),
   Merida, Chessnut, Fantasy (licences dans `public/pieces/LICENSES.md`), sons
   synthétisés (Web Audio, désactivables), thème sombre.

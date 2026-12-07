@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { parseChesscom, parseLichess } from '../src/online/sources';
+import { moveAccuracy, summarize } from '../src/chess/review';
+import { Game } from '../src/chess/game';
+
+const CC_PGN = `[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.12.01"]
+[White "Alice"]
+[Black "Bob"]
+[Result "0-1"]
+[WhiteElo "1500"]
+[BlackElo "1480"]
+[TimeControl "180"]
+[Termination "Bob won by checkmate"]
+
+1. f3 {[%clk 0:02:59.9]} 1... e5 {[%clk 0:02:59.1]} 2. g4 {[%clk 0:02:58]} 2... Qh4# {[%clk 0:02:57]} 0-1`;
+
+describe('Chess.com', () => {
+  const data = {
+    games: [
+      {
+        url: 'https://www.chess.com/game/live/1',
+        pgn: CC_PGN,
+        end_time: 1764600000,
+        time_class: 'blitz',
+        rules: 'chess',
+        white: { username: 'Alice', rating: 1500, result: 'checkmated' },
+        black: { username: 'Bob', rating: 1480, result: 'win' },
+      },
+      {
+        url: 'https://www.chess.com/game/live/2',
+        pgn: '1. e4 *',
+        end_time: 1764700000,
+        time_class: 'rapid',
+        rules: 'chess960',
+        white: { username: 'Bob', result: 'win' },
+        black: { username: 'Carl', result: 'resigned' },
+      },
+      {
+        url: 'https://www.chess.com/game/live/3',
+        pgn: '1. e4 e5 1/2-1/2',
+        end_time: 1764800000,
+        time_class: 'rapid',
+        rules: 'chess',
+        white: { username: 'bob', result: 'agreed' },
+        black: { username: 'Dan', result: 'agreed' },
+      },
+    ],
+  };
+  it('normalise, filtre les variantes et trie', () => {
+    const g = parseChesscom(data, 'BOB');
+    expect(g).toHaveLength(2);
+    expect(g[0]).toMatchObject({ result: '1/2-1/2', userColor: 'white', outcome: 'draw', speed: 'Rapide' });
+    expect(g[1]).toMatchObject({ result: '0-1', userColor: 'black', outcome: 'win', speed: 'Blitz', whiteElo: 1500 });
+  });
+  it('le PGN Chess.com (horloges, en-têtes) se charge', () => {
+    const game = Game.fromPgn(CC_PGN);
+    expect(game.line()).toHaveLength(4);
+    expect(game.headers.White).toBe('Alice');
+    expect(game.headers.BlackElo).toBe('1480');
+    expect(game.chess().isCheckmate()).toBe(true);
+  });
+});
+
+describe('Lichess', () => {
+  const nd = [
+    {
+      id: 'abcd1234',
+      variant: 'standard',
+      speed: 'blitz',
+      status: 'mate',
+      createdAt: 2000,
+      lastMoveAt: 2500,
+      winner: 'black',
+      pgn: CC_PGN,
+      players: { white: { user: { name: 'Alice' }, rating: 1600 }, black: { user: { name: 'Bob' }, rating: 1700 } },
+    },
+    { id: 'x', variant: 'atomic', speed: 'blitz', status: 'mate', createdAt: 1500, pgn: '1. e4 *', players: { white: {}, black: {} } },
+    {
+      id: 'y',
+      variant: 'standard',
+      speed: 'rapid',
+      status: 'resign',
+      createdAt: 1000,
+      winner: 'white',
+      pgn: '1. e4 1-0',
+      players: { white: { aiLevel: 3 }, black: { user: { name: 'alice' } } },
+    },
+  ]
+    .map(x => JSON.stringify(x))
+    .join('\n');
+  it('normalise, filtre et donne le curseur', () => {
+    const { games, oldest } = parseLichess(nd, 'alice');
+    expect(oldest).toBe(1000);
+    expect(games).toHaveLength(2);
+    expect(games[0]).toMatchObject({ userColor: 'white', outcome: 'loss', result: '0-1', date: 2500, url: 'https://lichess.org/abcd1234' });
+    expect(games[1]).toMatchObject({ white: 'Stockfish niv. 3', userColor: 'black', outcome: 'loss' });
+  });
+});
+
+describe('Bilan', () => {
+  it('précision par coup', () => {
+    expect(moveAccuracy(50, 50)).toBeCloseTo(100, 0);
+    expect(moveAccuracy(50, 60)).toBeCloseTo(100, 0);
+    expect(moveAccuracy(80, 20)).toBeLessThan(10);
+  });
+  it('compte par camp et précision', () => {
+    const s = summarize([
+      { mover: 'white', wcBefore: 0, wcAfter: 0, quality: 'best' },
+      { mover: 'black', wcBefore: 0, wcAfter: 0.8, quality: 'blunder' },
+      { mover: 'white', wcBefore: 0.8, wcAfter: 0.8, quality: 'good' },
+    ]);
+    expect(s.white.counts.best).toBe(1);
+    expect(s.black.counts.blunder).toBe(1);
+    expect(s.white.accuracy).toBeGreaterThan(99);
+    expect(s.black.accuracy!).toBeLessThan(30);
+  });
+});

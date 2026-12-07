@@ -25,6 +25,11 @@ export interface Settings {
   pieceSet: PieceSet;
   sounds: boolean;
   arrowLabels: boolean;
+  /** Analyse de toute la partie : rapide (≈1 s/position) ou précise (≈3 s). */
+  reviewSpeed: 'fast' | 'precise';
+  chesscomUser: string;
+  lichessUser: string;
+  gamesSource: 'chesscom' | 'lichess' | 'text';
   /** Version du schéma des réglages (migrations). */
   v: number;
 }
@@ -49,6 +54,10 @@ export const DEFAULTS: Settings = {
   pieceSet: 'cburnett',
   sounds: true,
   arrowLabels: true,
+  reviewSpeed: 'fast',
+  chesscomUser: '',
+  lichessUser: '',
+  gamesSource: 'chesscom',
   v: 2,
 };
 
