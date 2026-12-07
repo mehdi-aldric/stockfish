@@ -1256,27 +1256,28 @@ cg-board square.check {
   height: 100%;
 }
 .graph-area {
-  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
 }
 .g-black {
-  fill: #4a453e;
+  fill: #403b35;
 }
 .g-white {
-  fill: #ffffff;
+  fill: #fbfaf7;
 }
 [data-theme='dark'] .g-white {
-  fill: #d9d4cb;
+  fill: #e4dfd6;
 }
 [data-theme='dark'] .g-black {
-  fill: #0e0d0c;
+  fill: #121110;
 }
 .g-line {
   fill: none;
-  stroke: var(--muted);
+  stroke: #8a7f70;
   stroke-width: 1.5;
 }
 .g-mid {
-  stroke: var(--border);
+  stroke: rgb(200 60 40 / 0.6);
+  stroke-dasharray: 4 4;
   stroke-width: 1;
 }
 .g-cur {
