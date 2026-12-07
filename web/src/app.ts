@@ -6,6 +6,8 @@ import type { Key as CgKey, Dests } from 'chessground/types';
 import { Chess, type Square } from 'chess.js';
 
 import { Game, type MoveNode } from './chess/game';
+import { findOpening, loadOpenings } from './chess/openings';
+import { type PositionEval, type Quality, QUALITY_INFO, classifyMove } from './chess/quality';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
   type SetupState,
@@ -33,9 +35,12 @@ import {
   startEngine,
   wasmSizeMb,
 } from './engine/loader';
-import { type InfoLine, type Score, evalPercent, formatNps, formatScore, toWhitePov } from './engine/uci';
+import { type InfoLine, type Score, evalPercent, formatNps, formatScore, toWhitePov, winningChances } from './engine/uci';
 import { type Settings, loadJSON, loadSettings, saveJSON, saveSettings } from './settings';
+import { type GraphPoint, graphSvg, pointAt } from './ui/graph';
 import { icons } from './ui/icons';
+import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
+import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardStyle, pieceUrl } from './ui/themes';
 
 type Mode = 'analysis' | 'setup' | 'play';
 type Tool = 'hand' | 'eraser' | Piece;
@@ -58,6 +63,21 @@ const ROLE_NAMES: Record<Role, string> = {
   pawn: 'pion',
 };
 const pieceHtml = (p: Piece) => `<span class="cg-wrap mini"><piece class="${p.color} ${p.role}"></piece></span>`;
+/** Clé d'évaluation : position + trait + roques + en passant (sans compteurs). */
+const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
+/** Profondeur minimale pour juger un coup. */
+const MIN_Q_DEPTH = 10;
+/** Profondeur de l'analyse de toute la partie. */
+const REVIEW_GO = 'depth 14 movetime 2500';
+/** Score compact pour la barre et les flèches : « 0.3 », « 12 », « M3 ». */
+function compactScore(s: Score, signed: boolean): string {
+  if (s.type === 'mate') return `${signed && s.value < 0 ? '-' : ''}M${Math.abs(s.value)}`;
+  const v = s.value / 100;
+  const a = Math.abs(v);
+  const txt = a >= 10 ? a.toFixed(0) : a.toFixed(1);
+  return signed && v < 0 ? `-${txt}` : signed && v > 0.04 ? `+${txt}` : txt;
+}
+
 const sameTool = (a: Tool, b: Tool) =>
   typeof a === 'string' || typeof b === 'string' ? a === b : a.role === b.role && a.color === b.color;
 
@@ -85,6 +105,13 @@ export class App {
   private renderQueued = false;
   private sentOptions = new Map<string, string | number | boolean>();
   private thinking = false;
+  /** Évaluations connues des positions (point de vue des Blancs). */
+  private evals = new Map<string, PositionEval>();
+  private evalsSaveTimer = 0;
+  /** Analyse de toute la partie en cours. */
+  private review: { done: number; total: number } | null = null;
+  /** Case de la pièce conseillée par « Indice » (mode Jouer). */
+  private hintSq: Key | null = null;
   /** Aperçu d'une ligne du moteur (affichée sur l'échiquier sans être jouée). */
   private preview: { fen: string; uci: string[]; sans: string[]; fens: string[]; idx: number } | null = null;
 
@@ -97,12 +124,15 @@ export class App {
       this.game = new Game();
     }
     this.loadFromUrl();
+    for (const [k, t, v, d, b] of loadJSON<Array<[string, 'cp' | 'mate', number, number, string]>>('evals') ?? [])
+      this.evals.set(k, { score: { type: t, value: v }, depth: d, best: b || undefined });
     if (this.s.enginePref === null) this.s.enginePref = defaultPreference(this.device);
-    if (this.device.mobile && !localStorage.getItem('echecs-analyse:settings')) this.s.hash = 32;
   }
 
   start(): void {
     $('#settings-btn').innerHTML = icons.settings;
+    applyBoardStyle(this.s.boardTheme, this.s.pieceSet);
+    unlockAudioOnGesture();
     this.applyTheme();
     this.initBoard();
     $('#evalbar').classList.toggle('flipped', this.orientation === 'black');
@@ -216,6 +246,7 @@ export class App {
       movable: { free: false, color: canMove ? turn : undefined, dests: canMove ? this.dests(chess) : new Map(), showDests: true },
       selectable: { enabled: true },
       draggable: { enabled: true, deleteOnDropOff: false },
+      highlight: { custom: this.hintSq ? new Map([[this.hintSq as CgKey, 'hint']]) : new Map() },
     });
     this.updateArrows();
   }
@@ -267,11 +298,18 @@ export class App {
   private playMove(uci: string): void {
     const m = this.game.play(uci);
     if (!m) return this.syncBoard();
+    this.sound(m.san);
     this.afterPositionChange();
+    if (this.mode === 'play' && this.game.chess().isGameOver()) setTimeout(() => this.showEndDialog(), 500);
+  }
+
+  private sound(san: string): void {
+    if (this.s.sounds) playSound(soundForSan(san, this.game.chess().isGameOver()));
   }
 
   private afterPositionChange(): void {
     this.closePreview(false);
+    this.hintSq = null;
     this.persist();
     this.syncBoard();
     this.renderMoves();
@@ -287,6 +325,7 @@ export class App {
     this.orientation = this.orientation === 'white' ? 'black' : 'white';
     this.cg.set({ orientation: this.orientation });
     $('#evalbar').classList.toggle('flipped', this.orientation === 'black');
+    this.renderEval();
     this.persist();
   }
 
@@ -308,6 +347,8 @@ export class App {
     }
     this.thinking = false;
     this.preview = null;
+    this.hintSq = null;
+    if (mode === 'setup') this.review = null;
     this.lines.clear();
     this.renderPanel();
     this.syncBoard();
@@ -333,7 +374,11 @@ export class App {
     const play = this.mode === 'play';
     const s = this.s;
     const playOpts = play
-      ? `<div class="card play-opts">
+      ? `<div class="btn-row play-actions">
+          <button class="btn" data-action="hint">${icons.bulb}<span>Indice</span></button>
+          <button class="btn" data-action="takeback">${icons.undo}<span>Reprendre</span></button>
+        </div>
+        <div class="card play-opts">
           <div class="row"><span class="lbl">Vous jouez</span>
             <div class="seg" role="group">
               <button data-action="play-color" data-v="white" aria-pressed="${s.playColor === 'white'}">Blancs</button>
@@ -355,6 +400,8 @@ export class App {
         </div>`
       : '';
     return `
+      <div class="graph card" id="graph" hidden></div>
+      <div class="opening" id="opening"></div>
       <div class="moves" id="moves"></div>
       <div id="varbar" class="varbar"></div>
       <div id="preview" class="preview card" hidden></div>
@@ -471,7 +518,11 @@ export class App {
         g.isMainline(m) ? '' : 'var',
         m.parent!.children.length > 1 ? 'fork' : '',
       ].join(' ');
-      html += `<button class="${cls}" data-action="goto" data-id="${m.id}">${esc(localizeSan(m.san, this.s.lang))}</button>`;
+      const q = this.mode === 'play' && !this.game.chess().isGameOver() ? undefined : this.qualityOf(m);
+      const glyph = q
+        ? `<span class="q q-${q}" style="--qc:${QUALITY_INFO[q].color}" title="${QUALITY_INFO[q].label}">${QUALITY_INFO[q].symbol}</span>`
+        : '';
+      html += `<button class="${cls}" data-action="goto" data-id="${m.id}">${esc(localizeSan(m.san, this.s.lang))}${glyph}</button>`;
     });
     const status = this.gameStatus();
     if (status) html += `<span class="result">${status}</span>`;
@@ -480,6 +531,213 @@ export class App {
     const active = el.querySelector<HTMLElement>('.active');
     if (active) el.scrollLeft = active.offsetLeft - el.clientWidth / 2 + active.offsetWidth / 2;
     this.renderVarbar();
+    this.renderGraph();
+    void this.renderOpening();
+  }
+
+  // ───────────────────────── Évaluations, qualité, graphique ─────────────────────────
+
+  /** Évaluation connue d'une position (les fins de partie sont évaluées directement). */
+  private evalOf(fen: string): PositionEval | undefined {
+    const c = new Chess(fen);
+    if (c.isCheckmate()) return { score: { type: 'mate', value: c.turn() === 'w' ? -1 : 1 }, depth: 99 };
+    if (c.isDraw()) return { score: { type: 'cp', value: 0 }, depth: 99 };
+    return this.evals.get(evKey(fen));
+  }
+
+  private qualityOf(n: MoveNode): Quality | undefined {
+    if (!n.parent) return;
+    const before = this.evalOf(n.parent.fen);
+    const after = this.evalOf(n.fen);
+    if (!before || !after || before.depth < MIN_Q_DEPTH || after.depth < MIN_Q_DEPTH) return;
+    return classifyMove(before, after, n.uci, this.turnOf(n.parent.fen), n.parent.fen);
+  }
+
+  /** Mémorise l'évaluation de la ligne principale du moteur pour une position. */
+  private captureEval(fen: string, info: InfoLine): void {
+    if (info.multipv !== 1 || info.bound) return;
+    const k = evKey(fen);
+    const old = this.evals.get(k);
+    if (old && old.depth > info.depth) return;
+    this.evals.delete(k);
+    this.evals.set(k, { score: toWhitePov(info.score, this.turnOf(fen)), depth: info.depth, best: info.pv[0] });
+    const deeper = !old || Math.floor(old.depth / 2) !== Math.floor(info.depth / 2);
+    if (deeper) this.queueEvalUi();
+    clearTimeout(this.evalsSaveTimer);
+    this.evalsSaveTimer = window.setTimeout(() => {
+      const all = [...this.evals.entries()].slice(-800);
+      saveJSON(
+        'evals',
+        all.map(([key, e]) => [key, e.score.type, e.score.value, e.depth, e.best ?? '']),
+      );
+    }, 2000);
+  }
+
+  private evalUiQueued = false;
+  /** Rafraîchit graphique et qualités au plus une fois par seconde. */
+  private queueEvalUi(): void {
+    if (this.evalUiQueued) return;
+    this.evalUiQueued = true;
+    setTimeout(() => {
+      this.evalUiQueued = false;
+      if (this.mode === 'setup') return;
+      this.renderMoves();
+      this.updateArrows();
+    }, 1000);
+  }
+
+  private graphPoints(): Array<GraphPoint & { node: MoveNode }> {
+    const nodes = [this.game.root, ...this.game.line()];
+    return nodes.map(node => {
+      const e = this.evalOf(node.fen);
+      return {
+        id: node.id,
+        node,
+        wc: e && e.depth >= MIN_Q_DEPTH ? winningChances(e.score) : null,
+        quality: this.qualityOf(node),
+      };
+    });
+  }
+
+  private renderGraph(): void {
+    const el = $('#graph');
+    if (!el) return;
+    const over = this.game.chess().isGameOver();
+    const show = this.game.line().length >= 2 && (this.mode === 'analysis' || (this.mode === 'play' && over));
+    el.hidden = !show;
+    if (!show) return;
+    const pts = this.graphPoints();
+    const missing = pts.filter(p => p.wc === null).length;
+    let foot = '';
+    if (this.review) {
+      const pct = this.review.total ? (100 * this.review.done) / this.review.total : 0;
+      foot = `<div class="graph-foot"><span>Analyse de la partie… ${this.review.done}/${this.review.total}</span>
+        <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
+        <button class="chip" data-action="review-stop">Arrêter</button></div>`;
+    } else if (missing) {
+      foot = `<div class="graph-foot"><button class="chip" data-action="review">${icons.bolt}<span>Analyser toute la partie (${missing} position${missing > 1 ? 's' : ''})</span></button></div>`;
+    }
+    el.innerHTML = `<div class="graph-area" data-action="graph" role="slider" aria-label="Évaluation de la partie : toucher pour aller à un coup">${graphSvg(
+      pts,
+      this.game.cur.id,
+    )}</div>${foot}`;
+  }
+
+  private onGraphTap(e: MouseEvent, area: HTMLElement): void {
+    const r = area.getBoundingClientRect();
+    const pts = this.graphPoints();
+    const i = pointAt((e.clientX - r.left) / r.width, pts.length);
+    if (pts[i].node === this.game.cur) return;
+    this.game.goto(pts[i].id);
+    this.thinking = false;
+    this.afterPositionChange();
+  }
+
+  /** Analyse chaque position de la ligne affichée (graphique + qualité des coups). */
+  private startReview(): void {
+    if (!this.engine) return this.toast('Le moteur n’est pas encore prêt.');
+    const todo = this.reviewTodo();
+    if (!todo.length) return this.toast('Toute la partie est déjà analysée ✓');
+    this.review = { done: 0, total: todo.length };
+    this.reviewStep();
+  }
+
+  private reviewTodo(): string[] {
+    const fens = [this.game.root, ...this.game.line()].map(n => n.fen);
+    return fens.filter(f => {
+      const e = this.evalOf(f);
+      return !e || e.depth < MIN_Q_DEPTH;
+    });
+  }
+
+  private reviewStep(): void {
+    const engine = this.engine;
+    if (!this.review || !engine) return;
+    const fen = this.reviewTodo()[0];
+    if (!fen) {
+      this.review = null;
+      this.toast('Analyse de la partie terminée ✓');
+      this.renderMoves();
+      this.analyse();
+      return;
+    }
+    this.renderGraph();
+    this.setOpt('UCI_LimitStrength', false);
+    this.setOpt('Skill Level', 20);
+    this.setOpt('MultiPV', 1);
+    engine.analyse({
+      fen,
+      go: REVIEW_GO,
+      onInfo: info => this.captureEval(fen, info),
+      onBestMove: () => {
+        if (!this.review) return;
+        const e = this.evals.get(evKey(fen));
+        // Si la profondeur n'est pas atteinte (temps écoulé), on accepte quand même.
+        if (!e || e.depth < MIN_Q_DEPTH)
+          this.evals.set(evKey(fen), { score: e?.score ?? { type: 'cp', value: 0 }, depth: MIN_Q_DEPTH, best: e?.best });
+        this.review.done++;
+        this.renderMoves();
+        this.reviewStep();
+      },
+    });
+  }
+
+  private async renderOpening(): Promise<void> {
+    const el = $('#opening');
+    if (!el) return;
+    const fens: string[] = [];
+    for (let n: MoveNode | null = this.game.cur; n; n = n.parent) fens.push(n.fen);
+    const book = await loadOpenings();
+    const o = findOpening(book, fens);
+    if (!$('#opening')) return;
+    el.innerHTML = o ? `<span class="eco">${esc(o.eco)}</span> ${esc(o.name)}` : '';
+    el.hidden = !o;
+  }
+
+  private showEndDialog(): void {
+    const d = $<HTMLDialogElement>('#end-dialog');
+    const status = this.gameStatus();
+    if (!status || d.open) return;
+    const chess = this.game.chess();
+    const humanWon =
+      chess.isCheckmate() && (chess.turn() === 'w' ? 'black' : 'white') === this.s.playColor;
+    const title = chess.isCheckmate() ? (humanWon ? 'Victoire !' : 'Défaite') : 'Partie nulle';
+    d.innerHTML = `
+      <form method="dialog" class="sheet end-sheet">
+        <div class="end-icon">${chess.isCheckmate() ? (humanWon ? '🏆' : '♚') : '½'}</div>
+        <h2>${title}</h2>
+        <p class="muted">${esc(status)}</p>
+        <button class="btn primary big" type="button" data-action="end-analyse">${icons.bolt}<span>Analyser la partie</span></button>
+        <div class="btn-row">
+          <button class="btn" type="button" data-action="end-replay">Rejouer</button>
+          <button class="btn" value="close">Fermer</button>
+        </div>
+      </form>`;
+    d.showModal();
+  }
+
+  private hint(): void {
+    const engine = this.engine;
+    const chess = this.game.chess();
+    const turn: Color = chess.turn() === 'w' ? 'white' : 'black';
+    if (!engine || this.thinking || turn !== this.s.playColor || chess.isGameOver()) return;
+    const fen = this.game.fen;
+    this.toast('Recherche d’un indice…');
+    this.setOpt('UCI_LimitStrength', false);
+    this.setOpt('Skill Level', 20);
+    this.setOpt('MultiPV', 1);
+    engine.analyse({
+      fen,
+      go: 'movetime 1200',
+      onBestMove: b => {
+        if (this.game.fen !== fen || !b.best || this.mode !== 'play') return;
+        this.hintSq = b.best.slice(0, 2) as Key;
+        this.syncBoard();
+        const piece = chess.get(this.hintSq as Square);
+        const names: Record<string, string> = { p: 'pion', n: 'cavalier', b: 'fou', r: 'tour', q: 'dame', k: 'roi' };
+        this.toast(`Indice : jouez ${piece?.type === 'q' || piece?.type === 'r' ? 'la' : 'le'} ${names[piece?.type ?? 'p']} entouré${piece?.type === 'q' || piece?.type === 'r' ? 'e' : ''}`);
+      },
+    });
   }
 
   /** Choix entre variantes au coup courant + promouvoir / supprimer. */
@@ -681,6 +939,7 @@ export class App {
     this.queueRender();
     if (!engine) return;
     if (this.mode === 'setup' || document.hidden) return engine.stop();
+    if (this.review) return; // l'analyse de la partie occupe le moteur
     const chess = this.game.chess();
     if (chess.isGameOver()) {
       engine.stop();
@@ -732,6 +991,7 @@ export class App {
     if (fen !== this.game.fen || this.mode !== 'analysis') return;
     if (info.bound && this.lines.has(info.multipv)) return;
     if (!info.pv.length) return;
+    this.captureEval(fen, info);
     this.lines.set(info.multipv, { info, sans: uciLineToSan(fen, info.pv, 10) });
     this.queueRender();
   }
@@ -778,8 +1038,11 @@ export class App {
         label = chess.turn() === 'w' ? '0-1' : '1-0';
       } else if (chess?.isDraw()) label = '½-½';
       fill.style.height = `${pct}%`;
-      txt.textContent = label.replace(/^\+/, '');
-      txt.classList.toggle('on-white', pct >= 50);
+      const whiteLeads = pct >= 50;
+      txt.textContent = chess?.isGameOver() ? label : compactScore(score, false);
+      txt.classList.toggle('on-white', whiteLeads);
+      // Le score s'affiche du côté du camp qui mène.
+      txt.classList.toggle('at-bottom', whiteLeads === (this.orientation === 'white'));
       if (big) big.textContent = label;
     } else {
       if (this.mode !== 'analysis' || !this.s.engineOn) fill.style.height = '50%';
@@ -861,8 +1124,27 @@ export class App {
         const m = l && parseUci(l.info.pv[0]);
         if (!m || !best) continue;
         if (i > 1 && l.info.depth < best.info.depth - 3) continue;
-        shapes.push({ orig: m.from as CgKey, dest: m.to as CgKey, brush: brushes[i - 1] });
+        const sc = toWhitePov(l.info.score, this.turnOf(this.game.fen));
+        shapes.push({
+          orig: m.from as CgKey,
+          dest: m.to as CgKey,
+          brush: brushes[i - 1],
+          label: this.s.arrowLabels ? { text: compactScore(sc, true) } : undefined,
+        });
       }
+    }
+    const last = this.game.lastMove;
+    const q = last && (this.mode === 'analysis' || this.game.chess().isGameOver()) ? this.qualityOf(last) : undefined;
+    if (last && q) {
+      const { color, symbol } = QUALITY_INFO[q];
+      shapes.push({
+        orig: last.to as CgKey,
+        customSvg: {
+          html: `<g><circle cx="82" cy="18" r="16" fill="${color}" stroke="#fff" stroke-width="3"/><text x="82" y="${
+            symbol.length > 1 ? 24 : 25
+          }" font-size="${symbol.length > 1 ? 17 : 20}" font-weight="800" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif">${symbol}</text></g>`,
+        },
+      });
     }
     this.cg.setAutoShapes(shapes);
     if (this.mode === 'play') this.renderPlayStatus();
@@ -882,6 +1164,7 @@ export class App {
         ${row('black', tool('eraser', icons.eraser, 'Gomme'))}
       </div>
       <p class="hint" id="tool-hint"></p>
+      <button class="btn" data-action="paste-fen-setup">${icons.paste}<span>Coller une FEN</span></button>
       <div class="card setup-opts">
         <div class="row"><span class="lbl">Trait</span>
           <div class="seg" role="group">
@@ -1049,10 +1332,36 @@ export class App {
             ['true', 'Oui'],
             ['false', 'Non'],
           ])}</div>
-          <div class="row"><span class="lbl">Notation</span>${seg('lang', s.lang, [
-            ['fr', 'Française (CFTDR)'],
-            ['en', 'Anglaise (NBRQK)'],
+          <div class="row"><span class="lbl">Score sur les flèches</span>${seg('arrow-labels', String(s.arrowLabels), [
+            ['true', 'Oui'],
+            ['false', 'Non'],
           ])}</div>
+          <div class="row"><span class="lbl">Notation</span>${seg('lang', s.lang, [
+            ['fr', 'Cavalier = C'],
+            ['en', 'Knight = N'],
+          ])}</div>
+          <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
+            ['true', 'Oui'],
+            ['false', 'Non'],
+          ])}</div>
+          <h3>Échiquier</h3>
+          <div class="swatches">${(Object.keys(BOARD_THEMES) as BoardTheme[])
+            .map(
+              t =>
+                `<button type="button" class="swatch" data-action="board-theme" data-v="${t}" aria-pressed="${s.boardTheme === t}">
+                  <span class="sw" style="--l:${BOARD_THEMES[t].light};--d:${BOARD_THEMES[t].dark}" data-board-preview="${t}"></span>
+                  <span>${BOARD_THEMES[t].label}</span></button>`,
+            )
+            .join('')}</div>
+          <h3>Pièces</h3>
+          <div class="psets">${(Object.keys(PIECE_SETS) as PieceSet[])
+            .map(
+              p =>
+                `<button type="button" class="pset" data-action="piece-set" data-v="${p}" aria-pressed="${s.pieceSet === p}">
+                  <span class="pset-imgs"><img src="${pieceUrl(p, 'white', 'knight')}" alt=""><img src="${pieceUrl(p, 'black', 'queen')}" alt=""></span>
+                  <span>${PIECE_SETS[p].label}</span><small>${PIECE_SETS[p].license}</small></button>`,
+            )
+            .join('')}</div>
           <div class="row"><span class="lbl">Thème</span>${seg('theme', s.theme, [
             ['auto', 'Auto'],
             ['light', 'Clair'],
@@ -1134,6 +1443,26 @@ export class App {
     this.persist();
     this.setMode(this.mode === 'setup' ? 'analysis' : this.mode);
     return true;
+  }
+
+  /** Mode Placer : remplace la position par une FEN collée (presse-papiers ou saisie). */
+  private async pasteFenIntoSetup(): Promise<void> {
+    let text = '';
+    try {
+      text = (await navigator.clipboard.readText()).trim();
+    } catch {
+      /* pas d'accès au presse-papiers */
+    }
+    if (!/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}/.test(text)) text = (prompt('Collez une FEN :') ?? '').trim();
+    if (!text) return;
+    const parts = text.split(/\s+/);
+    if (!/^[pnbrqkPNBRQK1-8]+(\/[pnbrqkPNBRQK1-8]+){7}$/.test(parts[0])) return this.toast('Ce texte n’est pas une FEN.');
+    const full = [parts[0], parts[1] ?? 'w', parts[2] ?? '-', parts[3] ?? '-', '0', '1'].join(' ');
+    this.setup = fenToSetup(full);
+    this.prevPossible = possibleCastling(this.setup.board);
+    this.syncBoard();
+    this.renderSetupState();
+    this.toast('FEN collée ✓');
   }
 
   /** Lien vers la position (ou la partie) courante. */
@@ -1220,6 +1549,7 @@ export class App {
     // Économise la batterie : pas de calcul quand l'app est en arrière-plan.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.engine?.stop();
+      else if (this.review) this.reviewStep();
       else this.analyse();
     });
     // Pas de zoom par pincement (iOS ignore user-scalable=no).
@@ -1294,6 +1624,67 @@ export class App {
         this.toast('Variante supprimée');
         break;
       }
+      case 'graph':
+        this.onGraphTap(e as MouseEvent, el);
+        break;
+      case 'review':
+        this.startReview();
+        break;
+      case 'review-stop':
+        this.review = null;
+        this.renderGraph();
+        this.analyse();
+        break;
+      case 'hint':
+        this.hint();
+        break;
+      case 'takeback':
+        this.nav('back');
+        break;
+      case 'end-analyse':
+        $<HTMLDialogElement>('#end-dialog').close();
+        this.setMode('analysis');
+        this.startReview();
+        break;
+      case 'end-replay':
+        $<HTMLDialogElement>('#end-dialog').close();
+        this.preview = null;
+        this.game = new Game();
+        this.engine?.newGame();
+        this.thinking = false;
+        this.afterPositionChange();
+        break;
+      case 'board-theme':
+        e.preventDefault();
+        s.boardTheme = v as BoardTheme;
+        this.save();
+        this.markSeg(el);
+        applyBoardStyle(s.boardTheme, s.pieceSet);
+        break;
+      case 'piece-set':
+        e.preventDefault();
+        s.pieceSet = v as PieceSet;
+        this.save();
+        this.markSeg(el);
+        applyBoardStyle(s.boardTheme, s.pieceSet);
+        break;
+      case 'sounds':
+        e.preventDefault();
+        s.sounds = v === 'true';
+        this.save();
+        this.markSeg(el);
+        if (s.sounds) playSound('move');
+        break;
+      case 'arrow-labels':
+        e.preventDefault();
+        s.arrowLabels = v === 'true';
+        this.save();
+        this.markSeg(el);
+        this.updateArrows();
+        break;
+      case 'paste-fen-setup':
+        void this.pasteFenIntoSetup();
+        break;
       case 'line-preview':
         this.openPreview(Number(el.dataset.i));
         break;

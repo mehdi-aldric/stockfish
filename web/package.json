@@ -5,10 +5,10 @@
   "type": "module",
   "license": "GPL-3.0",
   "scripts": {
-    "engine": "node scripts/copy-engine.mjs",
-    "predev": "node scripts/copy-engine.mjs",
+    "engine": "node scripts/copy-engine.mjs && node scripts/build-openings.mjs",
+    "predev": "npm run engine",
     "dev": "vite --host",
-    "prebuild": "node scripts/copy-engine.mjs",
+    "prebuild": "npm run engine",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",

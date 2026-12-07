@@ -4,3 +4,4 @@ public/engine
 *.log
 .vercel
 .netlify
+public/openings.json

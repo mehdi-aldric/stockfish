@@ -43,7 +43,15 @@ web/
   suppression. Le PGN exporté contient les variantes.
 * **Liens de partage** : `?fen=…` (position) ou `?moves=e2e4,e7e5&ply=2`
   (partie, avec `fen=` si départ personnalisé), `&flip=1` pour les Noirs en bas.
-* **Placer** les pièces, **Jouer** contre Stockfish.
+* **Placer** les pièces (« Analyser → » toujours visible, coller une FEN),
+  **Jouer** contre Stockfish (Indice, Reprendre, écran de fin « Analyser la partie »).
+* **Qualité des coups** (!!, ★, ✓, ?!, ?, ??) calculée sur la perte de chances
+  de gain, **graphique d'évaluation** (toucher = aller au coup, « Analyser toute
+  la partie »), **nom de l'ouverture** (base Lichess chess-openings, CC0,
+  `data/openings/` → `public/openings.json` au build).
+* **Apparence** : échiquiers Bois/Vert/Bleu/Marbre, pièces Classique (cburnett),
+  Merida, Chessnut, Fantasy (licences dans `public/pieces/LICENSES.md`), sons
+  synthétisés (Web Audio, désactivables), thème sombre.
 
 ## Développement
 

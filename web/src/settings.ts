@@ -1,5 +1,6 @@
 import type { Lang } from './chess/notation';
 import type { Preference } from './engine/loader';
+import type { BoardTheme, PieceSet } from './ui/themes';
 
 export type LimitMode = 'infinite' | 'depth' | 'time';
 export type Theme = 'auto' | 'light' | 'dark';
@@ -20,11 +21,17 @@ export interface Settings {
   skill: number; // 0–20
   elo: number; // 1320–3190
   playSeconds: number;
+  boardTheme: BoardTheme;
+  pieceSet: PieceSet;
+  sounds: boolean;
+  arrowLabels: boolean;
+  /** Version du schéma des réglages (migrations). */
+  v: number;
 }
 
 export const DEFAULTS: Settings = {
   enginePref: null,
-  hash: 64,
+  hash: 128,
   limitMode: 'infinite',
   depth: 24,
   seconds: 5,
@@ -38,18 +45,38 @@ export const DEFAULTS: Settings = {
   skill: 8,
   elo: 1600,
   playSeconds: 1,
+  boardTheme: 'wood',
+  pieceSet: 'cburnett',
+  sounds: true,
+  arrowLabels: true,
+  v: 2,
 };
+
+/** Hash par défaut : 128 Mo, ou 64 Mo sur un appareil à moins de 4 Go de mémoire. */
+export function defaultHash(): number {
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return mem !== undefined && mem < 4 ? 64 : 128;
+}
 
 const KEY = 'echecs-analyse:settings';
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<Settings>;
+      const s = { ...DEFAULTS, ...saved };
+      // v1 → v2 : l'ancien défaut mobile (32 Mo) passe au nouveau défaut.
+      if (!saved.v) {
+        if (saved.hash === 32 || saved.hash === 64) s.hash = defaultHash();
+        s.v = 2;
+      }
+      return s;
+    }
   } catch {
     /* stockage indisponible */
   }
-  return { ...DEFAULTS };
+  return { ...DEFAULTS, hash: defaultHash() };
 }
 
 export function saveSettings(s: Settings): void {
