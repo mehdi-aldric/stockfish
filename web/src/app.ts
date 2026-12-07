@@ -1053,7 +1053,7 @@ export class App {
             ['dark', 'Sombre'],
           ])}</div>
         </section>
-        <p class="muted small">Stockfish 19 (GPLv3) via stockfish.js · échiquier chessground · règles chess.js</p>
+        <p class="muted small">Version de l’app : ${__APP_VERSION__}<br>Stockfish 19 (GPLv3) via stockfish.js · échiquier chessground · règles chess.js</p>
       </form>`;
     d.showModal();
   }
