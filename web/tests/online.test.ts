@@ -117,3 +117,27 @@ describe('Bilan', () => {
     expect(s.black.accuracy!).toBeLessThan(30);
   });
 });
+
+describe('Elo estimé', () => {
+  it('suit la perte moyenne et reste borné', async () => {
+    const { eloFromAcpl } = await import('../src/chess/review');
+    expect(eloFromAcpl(20)).toBeGreaterThan(eloFromAcpl(60));
+    expect(eloFromAcpl(50)).toBe(1870);
+    expect(eloFromAcpl(0)).toBe(3200);
+    expect(eloFromAcpl(5000)).toBe(400);
+  });
+  it('ACPL et Elo par camp (5 coups minimum)', () => {
+    const moves = Array.from({ length: 16 }, (_, i) => ({
+      mover: (i % 2 ? 'black' : 'white') as 'white' | 'black',
+      wcBefore: 0,
+      wcAfter: 0,
+      cpBefore: 0,
+      cpAfter: i % 2 ? 50 : -30, // les Blancs perdent 30 cp, les Noirs 50 cp par coup
+    }));
+    const s = summarize(moves);
+    expect(s.white.acpl).toBe(30);
+    expect(s.black.acpl).toBe(50);
+    expect(s.white.elo).toBeGreaterThan(s.black.elo!);
+    expect(summarize(moves.slice(0, 6)).white.elo).toBeNull();
+  });
+});

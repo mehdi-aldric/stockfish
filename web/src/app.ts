@@ -70,7 +70,15 @@ const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 /** Profondeur minimale pour juger un coup. */
 const MIN_Q_DEPTH = 10;
 /** Limites de l'analyse de toute la partie (par position). */
-const REVIEW_GO = { fast: 'depth 13 movetime 1000', precise: 'depth 18 movetime 3000' } as const;
+const REVIEW_GO = {
+  fast: 'depth 14 movetime 1500',
+  precise: 'depth 18 movetime 4000',
+  max: 'depth 22 movetime 10000',
+} as const;
+/** Profondeur en dessous de laquelle une position est (ré)analysée par la revue. */
+const REVIEW_MIN_DEPTH = { fast: 12, precise: 16, max: 20 } as const;
+/** Centipions bornés à ±1000 (mat = ±1000), point de vue des Blancs. */
+const cpOf = (s: Score) => (s.type === 'mate' ? (s.value >= 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, s.value)));
 const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'inaccuracy', 'mistake', 'blunder'];
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const shortDate = (ms: number) => {
@@ -645,9 +653,9 @@ export class App {
       foot = `<div class="graph-foot"><span>Analyse… ${this.review.done}/${this.review.total}</span>
         <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
         <button class="chip" data-action="review-stop">Arrêter</button></div>`;
-    } else if (missing) {
+    } else if (this.reviewTodo().length) {
       foot = `<div class="graph-foot"><button class="chip" data-action="review">${icons.bolt}<span>${
-        showArea ? `Compléter l'analyse (${missing})` : 'Analyser la partie'
+        showArea ? 'Analyser la partie en profondeur' : 'Analyser la partie'
       }</span></button></div>`;
     }
     el.innerHTML = showArea
@@ -675,17 +683,22 @@ export class App {
       this.pendingReview = true;
       return this.toast('Analyse lancée dès que le moteur est prêt…');
     }
+    this.reviewed.clear();
     const todo = this.reviewTodo();
     if (!todo.length) return this.toast('Toute la partie est déjà analysée ✓');
     this.review = { done: 0, total: todo.length };
     this.reviewStep();
   }
 
+  /** Positions déjà traitées par la revue en cours (même si le temps a coupé avant la profondeur visée). */
+  private reviewed = new Set<string>();
+
   private reviewTodo(): string[] {
+    const min = REVIEW_MIN_DEPTH[this.s.reviewSpeed];
     const fens = [this.game.root, ...this.game.line()].map(n => n.fen);
     return fens.filter(f => {
       const e = this.evalOf(f);
-      return !e || e.depth < MIN_Q_DEPTH;
+      return (!e || e.depth < min) && !this.reviewed.has(evKey(f));
     });
   }
 
@@ -714,6 +727,7 @@ export class App {
         // Si la profondeur n'est pas atteinte (temps écoulé), on accepte quand même.
         if (!e || e.depth < MIN_Q_DEPTH)
           this.evals.set(evKey(fen), { score: e?.score ?? { type: 'cp', value: 0 }, depth: MIN_Q_DEPTH, best: e?.best });
+        this.reviewed.add(evKey(fen));
         this.review.done++;
         this.renderMoves();
         this.reviewStep();
@@ -753,6 +767,8 @@ export class App {
         mover: this.turnOf(n.parent!.fen),
         wcBefore: winningChances(before.score),
         wcAfter: winningChances(after.score),
+        cpBefore: cpOf(before.score),
+        cpAfter: cpOf(after.score),
         quality: this.qualityOf(n),
       });
     }
@@ -781,6 +797,12 @@ export class App {
         <span class="sum-lbl">Précision</span>
         <b class="sum-acc">${acc(sum.white.accuracy)}</b>
         <b class="sum-acc">${acc(sum.black.accuracy)}</b>
+        <span class="sum-lbl">Elo estimé</span>
+        <b class="sum-elo">${sum.white.elo ?? '–'}</b>
+        <b class="sum-elo">${sum.black.elo ?? '–'}</b>
+        <span class="sum-lbl sum-sub">Perte moy. (cp)</span>
+        <span class="sum-cp">${sum.white.acpl ?? '–'}</span>
+        <span class="sum-cp">${sum.black.acpl ?? '–'}</span>
         ${Q_ORDER.map(
           q => `<span class="sum-lbl"><span class="q" style="--qc:${QUALITY_INFO[q].color}">${QUALITY_INFO[q].symbol}</span> ${QUALITY_INFO[q].label}</span>
             ${cell(q, 'white')}${cell(q, 'black')}`,
@@ -1604,7 +1626,9 @@ export class App {
           <div class="row"><span class="lbl">Analyse de partie</span>${seg('review-speed', s.reviewSpeed, [
             ['fast', 'Rapide'],
             ['precise', 'Précise'],
+            ['max', 'Max'],
           ])}</div>
+          <p class="muted small">Par position : Rapide ≈ 1,5 s, Précise ≈ 4 s (profondeur 18), Max ≈ 10 s (profondeur 22).</p>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
             ['false', 'Non'],

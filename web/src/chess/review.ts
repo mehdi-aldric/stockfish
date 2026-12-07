@@ -5,6 +5,9 @@ export interface ReviewMove {
   /** Chances de gain des Blancs avant / après le coup, dans [-1, 1]. */
   wcBefore: number;
   wcAfter: number;
+  /** Évaluations en centipions (point de vue des Blancs, mats = ±1000). */
+  cpBefore?: number;
+  cpAfter?: number;
   quality?: Quality;
 }
 
@@ -13,6 +16,23 @@ export interface SideSummary {
   accuracy: number | null;
   counts: Record<Quality, number>;
   moves: number;
+  /** Perte moyenne en centipions par coup (ACPL), ou null. */
+  acpl: number | null;
+  /** Elo estimé pour la partie, ou null (trop peu de coups). */
+  elo: number | null;
+}
+
+/** Nombre minimal de coups d'un camp pour estimer son Elo. */
+export const ELO_MIN_MOVES = 5;
+
+/**
+ * Elo estimé d'après la perte moyenne en centipions sur la partie :
+ * Elo ≈ 5189 − 849·ln(ACPL), courbe calibrée sur 14 307 parties classées
+ * (F. Bianco, 2024) ; bornée à 400–3200.
+ */
+export function eloFromAcpl(acpl: number): number {
+  const e = 5189 - 849 * Math.log(Math.max(acpl, 1));
+  return Math.round(Math.max(400, Math.min(3200, e)) / 10) * 10;
 }
 
 const emptyCounts = (): Record<Quality, number> => ({
@@ -34,15 +54,18 @@ export function moveAccuracy(winBefore: number, winAfter: number): number {
 /** Bilan par camp : précision (moyenne arithmétique et harmonique) et nombre de coups par qualité. */
 export function summarize(moves: ReviewMove[]): Record<'white' | 'black', SideSummary> {
   const out = {
-    white: { accuracy: null, counts: emptyCounts(), moves: 0 } as SideSummary,
-    black: { accuracy: null, counts: emptyCounts(), moves: 0 } as SideSummary,
+    white: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
+    black: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
   };
   const accs: Record<'white' | 'black', number[]> = { white: [], black: [] };
+  const losses: Record<'white' | 'black', number[]> = { white: [], black: [] };
   for (const m of moves) {
     const sign = m.mover === 'white' ? 1 : -1;
     const before = 50 + 50 * sign * m.wcBefore;
     const after = 50 + 50 * sign * m.wcAfter;
     accs[m.mover].push(moveAccuracy(before, after));
+    if (m.cpBefore !== undefined && m.cpAfter !== undefined)
+      losses[m.mover].push(Math.max(0, sign * (m.cpBefore - m.cpAfter)));
     out[m.mover].moves++;
     if (m.quality) out[m.mover].counts[m.quality]++;
   }
@@ -52,6 +75,12 @@ export function summarize(moves: ReviewMove[]): Record<'white' | 'black', SideSu
     const mean = a.reduce((s, x) => s + x, 0) / a.length;
     const harmonic = a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0);
     out[side].accuracy = Math.round(((mean + harmonic) / 2) * 10) / 10;
+    const l = losses[side];
+    if (l.length) {
+      const acpl = l.reduce((s, x) => s + x, 0) / l.length;
+      out[side].acpl = Math.round(acpl);
+      if (l.length >= ELO_MIN_MOVES) out[side].elo = eloFromAcpl(acpl);
+    }
   }
   return out;
 }

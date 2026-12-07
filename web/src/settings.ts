@@ -26,7 +26,7 @@ export interface Settings {
   sounds: boolean;
   arrowLabels: boolean;
   /** Analyse de toute la partie : rapide (≈1 s/position) ou précise (≈3 s). */
-  reviewSpeed: 'fast' | 'precise';
+  reviewSpeed: 'fast' | 'precise' | 'max';
   chesscomUser: string;
   lichessUser: string;
   gamesSource: 'chesscom' | 'lichess' | 'text';
@@ -54,11 +54,11 @@ export const DEFAULTS: Settings = {
   pieceSet: 'cburnett',
   sounds: true,
   arrowLabels: true,
-  reviewSpeed: 'fast',
+  reviewSpeed: 'precise',
   chesscomUser: '',
   lichessUser: '',
   gamesSource: 'chesscom',
-  v: 2,
+  v: 3,
 };
 
 /** Hash par défaut : 128 Mo, ou 64 Mo sur un appareil à moins de 4 Go de mémoire. */
@@ -79,6 +79,11 @@ export function loadSettings(): Settings {
       if (!saved.v) {
         if (saved.hash === 32 || saved.hash === 64) s.hash = defaultHash();
         s.v = 2;
+      }
+      // v2 → v3 : l'analyse de partie passe en « Précise » par défaut.
+      if ((s.v ?? 0) < 3) {
+        if (s.reviewSpeed === 'fast') s.reviewSpeed = 'precise';
+        s.v = 3;
       }
       return s;
     }

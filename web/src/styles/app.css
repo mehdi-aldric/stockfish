@@ -1637,3 +1637,19 @@ cg-board square.check {
 .graph[hidden] {
   display: none;
 }
+
+.sum-elo {
+  text-align: center;
+  font-size: 18px;
+  color: var(--accent);
+  padding-bottom: 2px;
+}
+.sum-sub,
+.sum-cp {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sum-cp {
+  text-align: center;
+  padding-bottom: 6px;
+}
