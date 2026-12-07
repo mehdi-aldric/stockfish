@@ -431,7 +431,6 @@ export class App {
     return `
       <div class="players" id="players" hidden></div>
       <div class="graph card" id="graph" hidden></div>
-      <div class="summary card" id="summary" hidden></div>
       <div class="opening" id="opening"></div>
       <div class="moves" id="moves"></div>
       <div id="varbar" class="varbar"></div>
@@ -453,6 +452,7 @@ export class App {
         <div id="engine-extra"></div>
         ${play ? '<div id="play-status" class="play-status"></div>' : '<ol class="lines" id="lines"></ol>'}
       </div>
+      <div class="summary" id="summary" hidden></div>
 `;
   }
 
@@ -710,6 +710,7 @@ export class App {
       this.review = null;
       this.toast('Analyse de la partie terminée ✓');
       this.renderMoves();
+      if (this.summaryFor === this.game) $('#summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       this.analyse();
       return;
     }
@@ -775,12 +776,33 @@ export class App {
     return out;
   }
 
+  /** Partie pour laquelle le bilan a été demandé (il ne s'affiche que sur demande). */
+  private summaryFor: Game | null = null;
+
+  private openSummary(): void {
+    this.summaryFor = this.game;
+    if (this.reviewTodo().length || !this.reviewMoves()) {
+      this.reviewed.clear();
+      if (this.reviewTodo().length && !this.review) this.startReview();
+    }
+    this.renderSummary();
+    $('#summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   private renderSummary(): void {
     const el = $('#summary');
     if (!el) return;
-    const moves = this.mode === 'analysis' && this.game.line().length >= 2 ? this.reviewMoves() : null;
-    el.hidden = !moves;
-    if (!moves) return;
+    const show = this.mode === 'analysis' && this.game.line().length >= 2;
+    el.hidden = !show;
+    if (!show) return;
+    const asked = this.summaryFor === this.game;
+    const moves = asked && !this.review ? this.reviewMoves() : null;
+    if (!moves) {
+      const label = asked && this.review ? `Bilan : analyse en cours… ${this.review.done}/${this.review.total}` : 'Bilan de la partie';
+      el.classList.remove('card');
+      el.innerHTML = `<button class="btn wide" data-action="summary-open" ${asked && this.review ? 'disabled' : ''}>${icons.bolt}<span>${label}</span></button>`;
+      return;
+    }
     const sum = summarize(moves);
     const h = this.game.headers;
     const name = (n: string | undefined, d: string) => esc(n && n !== '?' ? n : d);
@@ -808,7 +830,9 @@ export class App {
             ${cell(q, 'white')}${cell(q, 'black')}`,
         ).join('')}
       </div>
-      <p class="muted small">Touchez un nombre pour aller au coup suivant de ce type.</p>`;
+      <p class="muted small">Touchez un nombre pour aller au coup suivant de ce type.</p>
+      <button class="btn wide" data-action="summary-close">Masquer le bilan</button>`;
+    el.classList.add('card');
   }
 
   /** Va au prochain coup d'une qualité donnée pour un camp (en boucle). */
@@ -819,6 +843,7 @@ export class App {
     this.game.goto(next.id);
     this.thinking = false;
     this.afterPositionChange();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   // ───────────────────────── Importer une partie ─────────────────────────
@@ -1929,6 +1954,13 @@ export class App {
       }
       case 'games-load-text':
         this.loadImportedText();
+        break;
+      case 'summary-open':
+        this.openSummary();
+        break;
+      case 'summary-close':
+        this.summaryFor = null;
+        this.renderSummary();
         break;
       case 'jump-q':
         this.jumpToQuality(el.dataset.q as Quality, el.dataset.c as 'white' | 'black');

@@ -1470,8 +1470,14 @@ cg-board square.check {
   font-size: 11px;
   color: var(--muted);
 }
-.summary {
-  padding: 10px 12px 6px;
+.summary.card {
+  padding: 10px 12px;
+}
+.summary .btn.wide {
+  margin-top: 8px;
+}
+.summary > .btn.wide:only-child {
+  margin-top: 0;
 }
 .sum-grid {
   display: grid;
