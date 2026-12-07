@@ -525,7 +525,7 @@ cg-board square.check {
   color: var(--muted);
 }
 
-/* Lignes du moteur */
+/* Lignes du moteur : pastille = jouer le coup, texte = aperçu de la ligne */
 .lines {
   list-style: none;
   margin: 6px 0 0;
@@ -536,36 +536,43 @@ cg-board square.check {
 }
 .line {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
+  align-items: stretch;
+  gap: 4px;
   min-height: var(--tap);
-  padding: 4px 6px;
-  border: 0;
   border-radius: 8px;
   background: var(--surface-2);
-  text-align: left;
-}
-.line:active {
-  filter: brightness(0.95);
+  padding: 3px;
 }
 .line.placeholder,
 .line.empty {
   color: var(--muted);
+  align-items: center;
 }
 .line.empty {
   justify-content: center;
   font-weight: 600;
 }
+.line button {
+  border: 0;
+  font: inherit;
+}
+.line button:active {
+  filter: brightness(0.92);
+}
 .score {
   flex: none;
-  min-width: 52px;
+  min-width: 58px;
   padding: 3px 5px;
   border-radius: 6px;
   font-weight: 700;
   font-size: 13px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  align-self: center;
+}
+button.score {
+  min-height: calc(var(--tap) - 6px);
+  align-self: stretch;
 }
 .score.w {
   background: #f7f5f1;
@@ -577,8 +584,13 @@ cg-board square.check {
   color: #f7f5f1;
 }
 .pv {
+  flex: 1;
   min-width: 0;
   font-size: 14px;
+  text-align: left;
+  background: none;
+  border-radius: 6px;
+  padding: 2px 4px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -650,9 +662,104 @@ cg-board square.check {
   color: var(--muted);
   font-weight: 500;
 }
+.mv.after {
+  opacity: 0.6;
+}
+.mv.var {
+  font-style: italic;
+  color: #2f6fa8;
+}
+[data-theme='dark'] .mv.var {
+  color: #7db4e6;
+}
+.mv.fork {
+  position: relative;
+}
+.mv.fork::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #2f6fa8;
+}
 .mv.active {
   background: var(--accent);
   color: var(--accent-text);
+  opacity: 1;
+}
+
+/* Variantes : choix de la suite, promouvoir / supprimer */
+.varbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.varbar[hidden] {
+  display: none;
+}
+.var-choices,
+.var-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.var-choices::-webkit-scrollbar,
+.var-actions::-webkit-scrollbar {
+  display: none;
+}
+.varbar .lbl {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 4px;
+}
+.varbar .chip {
+  flex: none;
+}
+.chip.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.chip.danger {
+  color: var(--danger);
+}
+.chip svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Aperçu d'une ligne du moteur */
+.preview[hidden] {
+  display: none;
+}
+.preview {
+  border-color: #2f6fa8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 4px;
+}
+.preview .pv-moves {
+  border: 0;
+  padding: 0;
+  min-height: var(--tap);
+}
+.board-wrap.previewing #board {
+  box-shadow:
+    0 0 0 3px #2f6fa8,
+    0 2px 10px rgb(0 0 0 / 0.25);
 }
 .result {
   flex: none;
@@ -934,7 +1041,7 @@ dialog::backdrop {
 #toast {
   position: fixed;
   left: 50%;
-  bottom: calc(20px + env(safe-area-inset-bottom));
+  bottom: calc(76px + env(safe-area-inset-bottom));
   transform: translate(-50%, 20px);
   max-width: calc(100vw - 24px);
   background: #24201b;

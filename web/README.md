@@ -33,6 +33,18 @@ web/
 └── tests/                     Vitest (51 tests)
 ```
 
+## Fonctions
+
+* **Analyse** : MultiPV, flèches, barre d'évaluation, profondeur en direct.
+  Toucher la pastille d'évaluation joue le coup ; toucher le texte d'une ligne
+  ouvre un **aperçu** (◀ ▶ pour parcourir, « Jouer jusqu'ici »).
+* **Variantes** : jouer un autre coup au milieu de la partie crée une variante
+  (en italique bleu). Choix de la suite, promotion en ligne principale,
+  suppression. Le PGN exporté contient les variantes.
+* **Liens de partage** : `?fen=…` (position) ou `?moves=e2e4,e7e5&ply=2`
+  (partie, avec `fen=` si départ personnalisé), `&flip=1` pour les Noirs en bas.
+* **Placer** les pièces, **Jouer** contre Stockfish.
+
 ## Développement
 
 ```bash

@@ -5,7 +5,7 @@ import type { DrawShape } from 'chessground/draw';
 import type { Key as CgKey, Dests } from 'chessground/types';
 import { Chess, type Square } from 'chess.js';
 
-import { Game } from './chess/game';
+import { Game, type MoveNode } from './chess/game';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
   type SetupState,
@@ -85,6 +85,8 @@ export class App {
   private renderQueued = false;
   private sentOptions = new Map<string, string | number | boolean>();
   private thinking = false;
+  /** Aperçu d'une ligne du moteur (affichée sur l'échiquier sans être jouée). */
+  private preview: { fen: string; uci: string[]; sans: string[]; fens: string[]; idx: number } | null = null;
 
   constructor() {
     const saved = loadJSON<{ game: ReturnType<Game['toJSON']>; orientation: Color }>('game');
@@ -94,6 +96,7 @@ export class App {
     } catch {
       this.game = new Game();
     }
+    this.loadFromUrl();
     if (this.s.enginePref === null) this.s.enginePref = defaultPreference(this.device);
     if (this.device.mobile && !localStorage.getItem('echecs-analyse:settings')) this.s.hash = 32;
   }
@@ -102,6 +105,7 @@ export class App {
     $('#settings-btn').innerHTML = icons.settings;
     this.applyTheme();
     this.initBoard();
+    $('#evalbar').classList.toggle('flipped', this.orientation === 'black');
     this.bindGlobal();
     this.setMode('analysis');
     void this.loadEngine(this.s.enginePref!);
@@ -180,6 +184,24 @@ export class App {
       this.cg.state.movable.dests = undefined;
       return;
     }
+    const pv = this.preview;
+    $('.board-wrap').classList.toggle('previewing', !!pv);
+    if (pv) {
+      const fen = pv.fens[pv.idx];
+      const c = new Chess(fen);
+      const m = parseUci(pv.uci[pv.idx])!;
+      const t: Color = c.turn() === 'w' ? 'white' : 'black';
+      this.cg.set({
+        fen,
+        orientation: this.orientation,
+        turnColor: t,
+        check: c.inCheck() ? t : false,
+        lastMove: [m.from as CgKey, m.to as CgKey],
+        movable: { free: false, color: undefined, dests: new Map() },
+      });
+      this.cg.setAutoShapes([]);
+      return;
+    }
     const chess = this.game.chess();
     const turn: Color = chess.turn() === 'w' ? 'white' : 'black';
     const human = this.mode === 'play' ? this.s.playColor : turn;
@@ -249,6 +271,7 @@ export class App {
   }
 
   private afterPositionChange(): void {
+    this.closePreview(false);
     this.persist();
     this.syncBoard();
     this.renderMoves();
@@ -284,6 +307,7 @@ export class App {
       if (this.orientation !== this.s.playColor) this.flip();
     }
     this.thinking = false;
+    this.preview = null;
     this.lines.clear();
     this.renderPanel();
     this.syncBoard();
@@ -332,6 +356,8 @@ export class App {
       : '';
     return `
       <div class="moves" id="moves"></div>
+      <div id="varbar" class="varbar"></div>
+      <div id="preview" class="preview card" hidden></div>
       ${playOpts}
       <div class="card engine">
         <div class="engine-head">
@@ -401,11 +427,14 @@ export class App {
     const c = $('#controls');
     if (!c) return;
     const g = this.game;
+    const pv = this.preview;
+    const canBack = pv ? true : g.canBack();
+    const canFwd = pv ? pv.idx < pv.uci.length - 1 : g.canForward();
     c.innerHTML = `
-      <button class="icon-btn" data-action="first" aria-label="Début" ${g.canBack() ? '' : 'disabled'}>${icons.first}</button>
-      <button class="icon-btn" data-action="back" aria-label="Annuler" ${g.canBack() ? '' : 'disabled'}>${icons.back}</button>
-      <button class="icon-btn" data-action="forward" aria-label="Rétablir" ${g.canForward() ? '' : 'disabled'}>${icons.forward}</button>
-      <button class="icon-btn" data-action="last" aria-label="Fin" ${g.canForward() ? '' : 'disabled'}>${icons.last}</button>
+      <button class="icon-btn" data-action="first" aria-label="Début" ${canBack ? '' : 'disabled'}>${icons.first}</button>
+      <button class="icon-btn" data-action="back" aria-label="Annuler" ${canBack ? '' : 'disabled'}>${icons.back}</button>
+      <button class="icon-btn" data-action="forward" aria-label="Rétablir" ${canFwd ? '' : 'disabled'}>${icons.forward}</button>
+      <button class="icon-btn" data-action="last" aria-label="Fin" ${canFwd ? '' : 'disabled'}>${icons.last}</button>
       <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
       ${
         this.mode === 'analysis'
@@ -419,18 +448,20 @@ export class App {
     const el = $('#moves');
     if (!el) return;
     const g = this.game;
-    const parts = g.startFen.split(' ');
-    let white = parts[1] !== 'b';
-    let num = Number(parts[5]) || 1;
-    let html = `<button class="mv start ${g.ply === 0 ? 'active' : ''}" data-action="goto" data-ply="0">Départ</button>`;
-    g.moves.forEach((m, i) => {
-      if (white) html += `<span class="num">${num}.</span>`;
-      else if (i === 0) html += `<span class="num">${num}…</span>`;
-      html += `<button class="mv ${g.ply === i + 1 ? 'active' : ''}" data-action="goto" data-ply="${i + 1}">${esc(
-        localizeSan(m.san, this.s.lang),
-      )}</button>`;
-      if (!white) num++;
-      white = !white;
+    const line = g.line();
+    let html = `<button class="mv start ${g.ply === 0 ? 'active' : ''}" data-action="goto" data-id="0">Départ</button>`;
+    line.forEach((m, i) => {
+      const [, turn, , , , full] = m.parent!.fen.split(' ');
+      if (turn === 'w') html += `<span class="num">${full}.</span>`;
+      else if (i === 0 || m.parent!.children.length > 1) html += `<span class="num">${full}…</span>`;
+      const cls = [
+        'mv',
+        m === g.cur ? 'active' : '',
+        m.ply > g.ply ? 'after' : '',
+        g.isMainline(m) ? '' : 'var',
+        m.parent!.children.length > 1 ? 'fork' : '',
+      ].join(' ');
+      html += `<button class="${cls}" data-action="goto" data-id="${m.id}">${esc(localizeSan(m.san, this.s.lang))}</button>`;
     });
     const status = this.gameStatus();
     if (status) html += `<span class="result">${status}</span>`;
@@ -438,6 +469,117 @@ export class App {
     // Défilement horizontal seulement (ne fait pas bouger le panneau).
     const active = el.querySelector<HTMLElement>('.active');
     if (active) el.scrollLeft = active.offsetLeft - el.clientWidth / 2 + active.offsetWidth / 2;
+    this.renderVarbar();
+  }
+
+  /** Choix entre variantes au coup courant + promouvoir / supprimer. */
+  private renderVarbar(): void {
+    const el = $('#varbar');
+    if (!el) return;
+    const g = this.game;
+    const cur = g.cur;
+    const sanOf = (n: MoveNode) => esc(localizeSan(n.san, this.s.lang));
+    let html = '';
+    if (cur.children.length > 1) {
+      const next = g.next();
+      html += `<div class="var-choices"><span class="lbl">Suites</span>${cur.children
+        .map(
+          (c, i) =>
+            `<button class="chip ${c === next ? 'on' : ''}" data-action="goto" data-id="${c.id}">${i === 0 ? '★ ' : ''}${sanOf(c)}</button>`,
+        )
+        .join('')}</div>`;
+    }
+    if (cur.parent && !g.isMainline(cur)) {
+      html += `<div class="var-actions"><span class="lbl">Variante</span>
+        <button class="chip" data-action="var-promote">★ Ligne principale</button>
+        <button class="chip danger" data-action="var-delete">${icons.trash}<span>Supprimer</span></button></div>`;
+    }
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+
+  // ───────────────────────── Aperçu d'une ligne ─────────────────────────
+
+  private openPreview(multipv: number, idx = 0): void {
+    const l = this.lines.get(multipv);
+    if (!l || !l.sans.length) return;
+    const fen = this.game.fen;
+    const uci = l.info.pv.slice(0, l.sans.length);
+    const fens: string[] = [];
+    const c = new Chess(fen);
+    for (const u of uci) {
+      c.move(parseUci(u)!);
+      fens.push(c.fen());
+    }
+    this.preview = { fen, uci, sans: l.sans, fens, idx };
+    this.renderPreview();
+  }
+
+  private closePreview(render = true): void {
+    const had = !!this.preview;
+    this.preview = null;
+    if (render && had) {
+      this.renderPreview();
+    } else {
+      const el = $('#preview');
+      if (el) el.hidden = true;
+      $('.board-wrap').classList.remove('previewing');
+    }
+  }
+
+  private renderPreview(): void {
+    const el = $('#preview');
+    const pv = this.preview;
+    if (el) {
+      el.hidden = !pv;
+      if (pv) {
+        const [, turn, , , , full] = pv.fen.split(' ');
+        let white = turn === 'w';
+        let num = Number(full) || 1;
+        let moves = '';
+        pv.sans.forEach((san, i) => {
+          if (white) moves += `<span class="num">${num}.</span>`;
+          else if (i === 0) moves += `<span class="num">${num}…</span>`;
+          moves += `<button class="mv ${i === pv.idx ? 'active' : ''}" data-action="pv-goto" data-i="${i}">${esc(
+            localizeSan(san, this.s.lang),
+          )}</button>`;
+          if (!white) num++;
+          white = !white;
+        });
+        el.innerHTML = `
+          <div class="preview-head"><strong>Aperçu de la ligne</strong>
+            <button class="icon-btn" data-action="pv-close" aria-label="Fermer l'aperçu">${icons.close}</button></div>
+          <div class="moves pv-moves">${moves}</div>
+          <div class="btn-row">
+            <button class="btn primary" data-action="pv-play">${icons.play}<span>Jouer ${
+              pv.idx === 0 ? 'ce coup' : `jusqu'ici (${pv.idx + 1} coups)`
+            }</span></button>
+          </div>`;
+        const active = el.querySelector<HTMLElement>('.pv-moves .active');
+        const strip = el.querySelector<HTMLElement>('.pv-moves')!;
+        if (active) strip.scrollLeft = active.offsetLeft - strip.clientWidth / 2 + active.offsetWidth / 2;
+      }
+    }
+    this.syncBoard();
+    this.renderControls();
+  }
+
+  private previewStep(a: 'first' | 'back' | 'forward' | 'last'): void {
+    const pv = this.preview!;
+    if (a === 'back' && pv.idx === 0) return this.closePreview();
+    if (a === 'first') pv.idx = 0;
+    else if (a === 'last') pv.idx = pv.uci.length - 1;
+    else if (a === 'back') pv.idx--;
+    else pv.idx = Math.min(pv.uci.length - 1, pv.idx + 1);
+    this.renderPreview();
+  }
+
+  private playPreview(): void {
+    const pv = this.preview;
+    if (!pv || pv.fen !== this.game.fen) return this.closePreview();
+    this.preview = null;
+    for (const u of pv.uci.slice(0, pv.idx + 1)) if (!this.game.play(u)) break;
+    this.afterPositionChange();
   }
 
   private gameStatus(): string {
@@ -668,9 +810,11 @@ export class App {
       }
       const sc = toWhitePov(l.info.score, turn);
       const cls = sc.type === 'mate' ? (sc.value > 0 ? 'w' : 'b') : sc.value >= 0 ? 'w' : 'b';
-      html += `<li><button class="line" data-action="line" data-uci="${esc(l.info.pv[0])}">
-        <span class="score ${cls}">${formatScore(sc)}</span>
-        <span class="pv">${esc(formatLine(fen, l.sans, this.s.lang))}</span></button></li>`;
+      html += `<li class="line">
+        <button class="score ${cls}" data-action="line" data-uci="${esc(l.info.pv[0])}" aria-label="Jouer le premier coup">${formatScore(sc)}</button>
+        <button class="pv" data-action="line-preview" data-i="${i}" aria-label="Voir la ligne">${esc(
+          formatLine(fen, l.sans, this.s.lang),
+        )}</button></li>`;
     }
     el.innerHTML = html;
   }
@@ -698,6 +842,7 @@ export class App {
   private updateArrows(): void {
     if (!this.cg) return;
     const shapes: DrawShape[] = [];
+    if (this.preview) return;
     if (this.mode === 'analysis' && this.s.arrows && this.s.engineOn && this.linesFen === this.game.fen) {
       const brushes = ['best', 'second', 'third'];
       const best = this.lines.get(1);
@@ -917,7 +1062,15 @@ export class App {
     const d = $<HTMLDialogElement>('#io-dialog');
     d.innerHTML = `
       <form method="dialog" class="sheet">
-        <header><h2>FEN / PGN</h2><button class="icon-btn" value="close" aria-label="Fermer">${icons.close}</button></header>
+        <header><h2>Partager · FEN · PGN</h2><button class="icon-btn" value="close" aria-label="Fermer">${icons.close}</button></header>
+        <section>
+          <h3>Lien</h3>
+          <div class="btn-row">
+            <button class="btn primary" type="button" data-action="share" data-v="position">${icons.share}<span>La position</span></button>
+            <button class="btn" type="button" data-action="share" data-v="game">${icons.share}<span>La partie</span></button>
+          </div>
+          <p class="muted small">Le lien ouvre l'app directement sur cette position.</p>
+        </section>
         <section>
           <h3>FEN</h3>
           <textarea id="io-fen" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off">${esc(this.game.fen)}</textarea>
@@ -977,6 +1130,61 @@ export class App {
     return true;
   }
 
+  /** Lien vers la position (ou la partie) courante. */
+  private shareUrl(withGame: boolean): string {
+    const url = new URL(import.meta.env.BASE_URL, location.origin);
+    const g = this.game;
+    if (withGame && g.path().length) {
+      if (g.startFen !== START_FEN) url.searchParams.set('fen', g.startFen);
+      url.searchParams.set('moves', g.line().map(m => m.uci).join(','));
+      url.searchParams.set('ply', String(g.ply));
+    } else url.searchParams.set('fen', g.fen);
+    if (this.orientation === 'black') url.searchParams.set('flip', '1');
+    return url.toString();
+  }
+
+  private async share(withGame: boolean): Promise<void> {
+    const url = this.shareUrl(withGame);
+    const title = withGame ? 'Partie d’échecs' : 'Position d’échecs';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      this.toast('Lien copié ✓');
+    } catch {
+      prompt('Copiez ce lien :', url);
+    }
+  }
+
+  /** Ouvre la position d'un lien partagé (?fen=…&moves=…&ply=…). */
+  private loadFromUrl(): void {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('fen') && !q.has('moves')) return;
+    history.replaceState(null, '', location.pathname);
+    const fen = q.get('fen') || START_FEN;
+    const errs = validateSetup(fenToSetup(fen));
+    if (errs.length) {
+      setTimeout(() => this.toast(`Lien invalide : ${errs[0]}`), 300);
+      return;
+    }
+    try {
+      const moves = (q.get('moves') || '').split(',').filter(Boolean);
+      const ply = q.has('ply') ? Number(q.get('ply')) : moves.length;
+      this.game = Game.fromUci(fen, moves, ply);
+      this.orientation = q.get('flip') === '1' ? 'black' : 'white';
+      this.persist();
+      setTimeout(() => this.toast('Position ouverte depuis le lien'), 300);
+    } catch (e) {
+      setTimeout(() => this.toast(`Lien invalide : ${(e as Error).message}`), 300);
+    }
+  }
+
   private toast(msg: string): void {
     const t = $('#toast');
     t.textContent = msg;
@@ -1024,16 +1232,17 @@ export class App {
   }
 
   private nav(a: 'first' | 'back' | 'forward' | 'last'): void {
+    if (this.preview) return this.previewStep(a);
     const g = this.game;
-    const before = g.ply;
-    if (a === 'first') g.goto(0);
-    else if (a === 'last') g.goto(g.moves.length);
+    const before = g.cur;
+    if (a === 'first') g.toStart();
+    else if (a === 'last') g.toEnd();
     else if (a === 'back') {
       g.back();
       // Contre Stockfish : on revient jusqu'à son propre coup.
       if (this.mode === 'play' && g.canBack() && this.turnOf(g.fen) !== this.s.playColor) g.back();
     } else g.forward();
-    if (g.ply !== before) {
+    if (g.cur !== before) {
       this.thinking = false;
       this.afterPositionChange();
     }
@@ -1059,9 +1268,43 @@ export class App {
         this.nav(a);
         break;
       case 'goto':
-        this.game.goto(Number(el.dataset.ply));
+        this.game.goto(Number(el.dataset.id));
         this.thinking = false;
         this.afterPositionChange();
+        break;
+      case 'var-promote':
+        this.game.promote(this.game.cur);
+        this.persist();
+        this.renderMoves();
+        this.toast('Variante promue en ligne principale');
+        break;
+      case 'var-delete': {
+        const p = this.game.cur.parent;
+        if (!p) break;
+        this.game.remove(this.game.cur);
+        this.game.goto(p.id);
+        this.thinking = false;
+        this.afterPositionChange();
+        this.toast('Variante supprimée');
+        break;
+      }
+      case 'line-preview':
+        this.openPreview(Number(el.dataset.i));
+        break;
+      case 'pv-goto':
+        if (this.preview) {
+          this.preview.idx = Number(el.dataset.i);
+          this.renderPreview();
+        }
+        break;
+      case 'pv-close':
+        this.closePreview();
+        break;
+      case 'pv-play':
+        this.playPreview();
+        break;
+      case 'share':
+        void this.share(v === 'game');
         break;
       case 'flip':
         this.flip();
@@ -1096,6 +1339,7 @@ export class App {
         this.setMode('play');
         break;
       case 'new-game':
+        this.preview = null;
         this.game = new Game();
         this.engine?.newGame();
         this.thinking = false;
