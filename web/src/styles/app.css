@@ -599,29 +599,51 @@ cg-board square.check {
 .controls .icon-btn {
   flex: 1;
 }
+/* Toujours accessibles au pouce : collés en bas du panneau, au-dessus de la barre d'accueil */
+.panel > .controls {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  z-index: 2;
+  box-shadow: 0 -6px 12px var(--bg);
+}
 
-/* Historique */
+/* Historique : bandeau horizontal juste sous l'échiquier */
 .moves {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 2px 2px;
-  font-size: 14px;
-  max-height: 30vh;
-  overflow-y: auto;
+  gap: 2px;
+  font-size: 15px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px;
+  min-height: calc(var(--tap) + 8px);
+}
+.moves::-webkit-scrollbar {
+  display: none;
 }
 .moves .num {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  margin-left: 4px;
+  margin-left: 6px;
+  flex: none;
 }
 .mv {
-  min-height: 36px;
+  flex: none;
+  min-height: var(--tap);
   min-width: var(--tap);
   border: 0;
   background: none;
-  border-radius: 6px;
-  padding: 0 6px;
+  border-radius: 8px;
+  padding: 0 8px;
   font-weight: 600;
 }
 .mv.start {
@@ -633,10 +655,10 @@ cg-board square.check {
   color: var(--accent-text);
 }
 .result {
-  width: 100%;
-  text-align: center;
+  flex: none;
   font-weight: 700;
-  padding: 6px;
+  padding: 0 10px;
+  color: var(--accent);
 }
 .play-status {
   margin-top: 4px;
@@ -952,9 +974,6 @@ dialog::backdrop {
   .panel {
     padding-top: 8px;
     max-width: 520px;
-  }
-  .moves {
-    max-height: none;
   }
 }
 

@@ -331,6 +331,7 @@ export class App {
         </div>`
       : '';
     return `
+      <div class="moves" id="moves"></div>
       ${playOpts}
       <div class="card engine">
         <div class="engine-head">
@@ -348,8 +349,7 @@ export class App {
         <div id="engine-extra"></div>
         ${play ? '<div id="play-status" class="play-status"></div>' : '<ol class="lines" id="lines"></ol>'}
       </div>
-      <div class="controls" id="controls"></div>
-      <div class="moves card" id="moves"></div>`;
+      <div class="controls" id="controls"></div>`;
   }
 
   private renderEngineHead(): void {
@@ -435,7 +435,9 @@ export class App {
     const status = this.gameStatus();
     if (status) html += `<span class="result">${status}</span>`;
     el.innerHTML = html;
-    el.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Défilement horizontal seulement (ne fait pas bouger le panneau).
+    const active = el.querySelector<HTMLElement>('.active');
+    if (active) el.scrollLeft = active.offsetLeft - el.clientWidth / 2 + active.offsetWidth / 2;
   }
 
   private gameStatus(): string {
