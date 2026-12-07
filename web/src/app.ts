@@ -498,7 +498,8 @@ export class App {
           ? `<button class="icon-btn" data-action="arrows" aria-label="Flèches" aria-pressed="${this.s.arrows}">${this.s.arrows ? icons.arrows : icons.arrowsOff}</button>`
           : ''
       }
-      <button class="icon-btn" data-action="io" aria-label="FEN / PGN">${icons.share}</button>`;
+      <button class="icon-btn" data-action="io" aria-label="FEN / PGN">${icons.share}</button>
+      <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>`;
   }
 
   private renderMoves(): void {
@@ -608,19 +609,29 @@ export class App {
     if (!show) return;
     const pts = this.graphPoints();
     const missing = pts.filter(p => p.wc === null).length;
+    const known = pts.length - missing;
+    // Sans évaluations, la courbe serait plate et vide : simple bouton compact.
+    const showArea = known >= 2;
+    el.classList.toggle('card', showArea);
+    el.classList.toggle('graph-compact', !showArea);
     let foot = '';
     if (this.review) {
       const pct = this.review.total ? (100 * this.review.done) / this.review.total : 0;
-      foot = `<div class="graph-foot"><span>Analyse de la partie… ${this.review.done}/${this.review.total}</span>
+      foot = `<div class="graph-foot"><span>Analyse… ${this.review.done}/${this.review.total}</span>
         <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
         <button class="chip" data-action="review-stop">Arrêter</button></div>`;
     } else if (missing) {
-      foot = `<div class="graph-foot"><button class="chip" data-action="review">${icons.bolt}<span>Analyser toute la partie (${missing} position${missing > 1 ? 's' : ''})</span></button></div>`;
+      foot = `<div class="graph-foot"><button class="chip" data-action="review">${icons.bolt}<span>${
+        showArea ? `Compléter l'analyse (${missing})` : 'Analyser la partie'
+      }</span></button></div>`;
     }
-    el.innerHTML = `<div class="graph-area" data-action="graph" role="slider" aria-label="Évaluation de la partie : toucher pour aller à un coup">${graphSvg(
-      pts,
-      this.game.cur.id,
-    )}</div>${foot}`;
+    el.innerHTML = showArea
+      ? `<div class="graph-area" data-action="graph" role="slider" aria-label="Évaluation de la partie : toucher pour aller à un coup">${graphSvg(
+          pts,
+          this.game.cur.id,
+        )}</div>${foot}`
+      : foot;
+    if (!foot && !showArea) el.hidden = true;
   }
 
   private onGraphTap(e: MouseEvent, area: HTMLElement): void {
@@ -1520,12 +1531,23 @@ export class App {
     }
   }
 
-  private toast(msg: string): void {
+  private toast(msg: string, action?: string, onAction?: () => void): void {
     const t = $('#toast');
     t.textContent = msg;
+    t.classList.toggle('has-action', !!action);
+    if (action && onAction) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = action;
+      b.onclick = () => {
+        t.classList.remove('show');
+        onAction();
+      };
+      t.append(' ', b);
+    }
     t.classList.add('show');
     clearTimeout(Number(t.dataset.timer));
-    t.dataset.timer = String(setTimeout(() => t.classList.remove('show'), 3200));
+    t.dataset.timer = String(setTimeout(() => t.classList.remove('show'), action ? 5000 : 3200));
   }
 
   private applyTheme(): void {
@@ -1735,13 +1757,24 @@ export class App {
         this.save();
         this.setMode('play');
         break;
-      case 'new-game':
+      case 'new-game': {
+        if (!this.game.line().length && this.game.fen === new Game().fen) break;
+        const prev = this.game;
         this.preview = null;
+        this.review = null;
         this.game = new Game();
+        this.toast('Nouvelle partie', 'Annuler', () => {
+          this.game = prev;
+          this.preview = null;
+          this.engine?.newGame();
+          this.thinking = false;
+          this.afterPositionChange();
+        });
         this.engine?.newGame();
         this.thinking = false;
         this.afterPositionChange();
         break;
+      }
       case 'engine-move': {
         // Stockfish joue la couleur au trait : on échange les camps.
         s.playColor = this.turnOf(this.game.fen) === 'white' ? 'black' : 'white';

@@ -626,10 +626,10 @@ button.score {
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   min-height: calc(var(--toolbar) + var(--safe-bottom));
-  padding: 4px calc(var(--gap) + env(safe-area-inset-right)) calc(4px + var(--safe-bottom))
-    calc(var(--gap) + env(safe-area-inset-left));
+  padding: 4px calc(4px + env(safe-area-inset-right)) calc(4px + var(--safe-bottom))
+    calc(4px + env(safe-area-inset-left));
   background: var(--surface);
   border-top: 1px solid var(--border);
   box-shadow: 0 -2px 12px rgb(0 0 0 / 0.06);
@@ -1127,6 +1127,20 @@ dialog::backdrop {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+#toast.has-action.show {
+  pointer-events: auto;
+}
+#toast button {
+  min-height: 36px;
+  margin-left: 10px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #5fae4f;
+  color: #10210d;
+  font: inherit;
+  font-weight: 700;
+}
 
 /* ───────────── Grand écran / paysage : deux colonnes ───────────── */
 @media (min-width: 760px) and (min-aspect-ratio: 1/1) {
@@ -1221,9 +1235,16 @@ cg-board square.check {
 .graph {
   padding: 6px;
 }
+.graph-compact {
+  display: flex;
+  justify-content: flex-end;
+}
+.graph-compact .graph-foot {
+  margin: 0;
+}
 .graph-area {
   position: relative;
-  height: 64px;
+  height: 52px;
   border-radius: 6px;
   overflow: hidden;
   cursor: pointer;
@@ -1234,19 +1255,28 @@ cg-board square.check {
   width: 100%;
   height: 100%;
 }
+.graph-area {
+  background: var(--surface-2);
+}
 .g-black {
-  fill: #3b3732;
+  fill: #4a453e;
 }
 .g-white {
-  fill: #f2efe9;
+  fill: #ffffff;
+}
+[data-theme='dark'] .g-white {
+  fill: #d9d4cb;
+}
+[data-theme='dark'] .g-black {
+  fill: #0e0d0c;
 }
 .g-line {
   fill: none;
-  stroke: #9b8f7e;
+  stroke: var(--muted);
   stroke-width: 1.5;
 }
 .g-mid {
-  stroke: rgb(200 60 40 / 0.45);
+  stroke: var(--border);
   stroke-width: 1;
 }
 .g-cur {
@@ -1395,4 +1425,7 @@ cg-board square.check {
   .progress-bar {
     transition: none;
   }
+}
+.graph-compact .graph-foot > .chip:only-child {
+  flex: none;
 }

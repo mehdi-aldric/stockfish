@@ -23,7 +23,7 @@ export function graphSvg(points: GraphPoint[], currentId: number): string {
   let last = 0;
   const vals = points.map(p => (p.wc === null ? last : (last = p.wc)));
   const line = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
-  const area = `${line}L${W},${H}L0,${H}Z`;
+  const area = `M0,${H / 2}L${line.slice(1)}L${W},${H / 2}Z`;
   const cur = points.findIndex(p => p.id === currentId);
   const marks = points
     .map((p, i) =>
@@ -33,8 +33,12 @@ export function graphSvg(points: GraphPoint[], currentId: number): string {
     )
     .join('');
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="graph-svg" aria-hidden="true">
-    <rect width="${W}" height="${H}" class="g-black"/>
-    <path d="${area}" class="g-white"/>
+    <defs>
+      <clipPath id="g-top"><rect width="${W}" height="${H / 2}"/></clipPath>
+      <clipPath id="g-bot"><rect y="${H / 2}" width="${W}" height="${H / 2}"/></clipPath>
+    </defs>
+    <path d="${area}" class="g-white" clip-path="url(#g-top)"/>
+    <path d="${area}" class="g-black" clip-path="url(#g-bot)"/>
     <path d="${line}" class="g-line" vector-effect="non-scaling-stroke"/>
     <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="g-mid" vector-effect="non-scaling-stroke"/>
     ${cur >= 0 ? `<line x1="${x(cur)}" x2="${x(cur)}" y1="0" y2="${H}" class="g-cur" vector-effect="non-scaling-stroke"/>` : ''}

@@ -25,5 +25,6 @@ export const icons = {
   play: svg('<polygon points="6 4 20 12 6 20 6 4"/>'),
   bulb: svg('<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>'),
   undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
+  restart: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   bolt: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>'),
 };
