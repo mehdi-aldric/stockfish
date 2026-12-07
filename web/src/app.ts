@@ -6,7 +6,7 @@ import type { Key as CgKey, Dests } from 'chessground/types';
 import { Chess, type Square } from 'chess.js';
 
 import { Game, type MoveNode } from './chess/game';
-import { findOpening, loadOpenings } from './chess/openings';
+import { type OpeningBook, findOpening, loadOpenings, positionKey } from './chess/openings';
 import { type PositionEval, type Quality, QUALITY_INFO, classifyMove } from './chess/quality';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
@@ -71,12 +71,14 @@ const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 const MIN_Q_DEPTH = 10;
 /** Limites de l'analyse de toute la partie (par position). */
 const REVIEW_GO = {
-  fast: 'depth 14 movetime 1500',
-  precise: 'depth 18 movetime 4000',
-  max: 'depth 22 movetime 10000',
+  fast: 'depth 14 movetime 800',
+  precise: 'depth 16 movetime 1500',
+  max: 'depth 20 movetime 5000',
 } as const;
 /** Profondeur en dessous de laquelle une position est (ré)analysée par la revue. */
-const REVIEW_MIN_DEPTH = { fast: 12, precise: 16, max: 20 } as const;
+const REVIEW_MIN_DEPTH = { fast: 12, precise: 14, max: 18 } as const;
+/** Positions de théorie (base d'ouvertures) : évaluation rapide suffisante. */
+const REVIEW_GO_BOOK = 'depth 10 movetime 300';
 /** Centipions bornés à ±1000 (mat = ±1000), point de vue des Blancs. */
 const cpOf = (s: Score) => (s.type === 'mate' ? (s.value >= 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, s.value)));
 const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'inaccuracy', 'mistake', 'blunder'];
@@ -160,6 +162,7 @@ export class App {
   start(): void {
     $('#settings-btn').innerHTML = icons.settings;
     $('#games-btn').innerHTML = icons.download;
+    void loadOpenings().then(b => (this.book = b));
     applyBoardStyle(this.s.boardTheme, this.s.pieceSet);
     unlockAudioOnGesture();
     this.applyTheme();
@@ -693,19 +696,41 @@ export class App {
   /** Positions déjà traitées par la revue en cours (même si le temps a coupé avant la profondeur visée). */
   private reviewed = new Set<string>();
 
+  private book: OpeningBook = {};
+
+  /** Dernier demi-coup de la ligne encore dans la théorie (0 si aucun). */
+  private bookPly(): number {
+    let last = 0;
+    for (const n of this.game.line()) if (this.book[positionKey(n.fen)]) last = n.ply;
+    return last;
+  }
+
+  private isBookFen(fen: string): boolean {
+    const bookPly = this.bookPly();
+    if (!bookPly) return false;
+    const n = [this.game.root, ...this.game.line()].find(x => x.fen === fen);
+    return !!n && n.ply < bookPly;
+  }
+
   private reviewTodo(): string[] {
     const min = REVIEW_MIN_DEPTH[this.s.reviewSpeed];
-    const fens = [this.game.root, ...this.game.line()].map(n => n.fen);
-    return fens.filter(f => {
-      const e = this.evalOf(f);
-      return (!e || e.depth < min) && !this.reviewed.has(evKey(f));
-    });
+    const bookPly = this.bookPly();
+    const nodes = [this.game.root, ...this.game.line()];
+    return nodes
+      .filter(n => {
+        const e = this.evalOf(n.fen);
+        const need = n.ply < bookPly ? MIN_Q_DEPTH : min;
+        return (!e || e.depth < need) && !this.reviewed.has(evKey(n.fen));
+      })
+      .map(n => n.fen);
   }
 
   private reviewStep(): void {
     const engine = this.engine;
     if (!this.review || !engine) return;
-    const fen = this.reviewTodo()[0];
+    // De la fin vers le début : la table de hachage du moteur profite aux positions précédentes.
+    const todo = this.reviewTodo();
+    const fen = todo[todo.length - 1];
     if (!fen) {
       this.review = null;
       this.toast('Analyse de la partie terminée ✓');
@@ -720,7 +745,7 @@ export class App {
     this.setOpt('MultiPV', 1);
     engine.analyse({
       fen,
-      go: REVIEW_GO[this.s.reviewSpeed],
+      go: this.isBookFen(fen) ? REVIEW_GO_BOOK : REVIEW_GO[this.s.reviewSpeed],
       onInfo: info => this.captureEval(fen, info),
       onBestMove: () => {
         if (!this.review) return;
@@ -759,6 +784,7 @@ export class App {
   /** Coups de la ligne affichée avec leurs évaluations (null si incomplet). */
   private reviewMoves(): Array<ReviewMove & { node: MoveNode }> | null {
     const out: Array<ReviewMove & { node: MoveNode }> = [];
+    const bookPly = this.bookPly();
     for (const n of this.game.line()) {
       const before = this.evalOf(n.parent!.fen);
       const after = this.evalOf(n.fen);
@@ -770,6 +796,7 @@ export class App {
         wcAfter: winningChances(after.score),
         cpBefore: cpOf(before.score),
         cpAfter: cpOf(after.score),
+        book: n.ply <= bookPly,
         quality: this.qualityOf(n),
       });
     }
@@ -993,6 +1020,7 @@ export class App {
     const fens: string[] = [];
     for (let n: MoveNode | null = this.game.cur; n; n = n.parent) fens.push(n.fen);
     const book = await loadOpenings();
+    this.book = book;
     const o = findOpening(book, fens);
     if (!$('#opening')) return;
     el.innerHTML = o ? `<span class="eco">${esc(o.eco)}</span> ${esc(o.name)}` : '';
@@ -1653,7 +1681,7 @@ export class App {
             ['precise', 'Précise'],
             ['max', 'Max'],
           ])}</div>
-          <p class="muted small">Par position : Rapide ≈ 1,5 s, Précise ≈ 4 s (profondeur 18), Max ≈ 10 s (profondeur 22).</p>
+          <p class="muted small">Par position : Rapide ≈ 0,8 s, Précise ≈ 1,5 s (profondeur 16), Max ≈ 5 s (profondeur 20). Les coups de théorie sont évalués très vite.</p>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
             ['false', 'Non'],

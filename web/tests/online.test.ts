@@ -126,7 +126,7 @@ describe('Elo estimé', () => {
     expect(eloFromAcpl(0)).toBe(3200);
     expect(eloFromAcpl(5000)).toBe(400);
   });
-  it('ACPL et Elo par camp (5 coups minimum)', () => {
+  it('ACPL et Elo par camp, stricts sur peu de coups', () => {
     const moves = Array.from({ length: 16 }, (_, i) => ({
       mover: (i % 2 ? 'black' : 'white') as 'white' | 'black',
       wcBefore: 0,
@@ -138,6 +138,11 @@ describe('Elo estimé', () => {
     expect(s.white.acpl).toBe(30);
     expect(s.black.acpl).toBe(50);
     expect(s.white.elo).toBeGreaterThan(s.black.elo!);
-    expect(summarize(moves.slice(0, 6)).white.elo).toBeNull();
+    // Peu de coups : estimation ramenée vers 1500.
+    const short = summarize(moves.slice(0, 4)).white.elo!;
+    expect(Math.abs(short - 1500)).toBeLessThan(Math.abs(s.white.elo! - 1500));
+    // Les coups de théorie ne comptent pas.
+    const allBook = summarize(moves.map(m => ({ ...m, book: true })));
+    expect(allBook.white.elo).toBeNull();
   });
 });

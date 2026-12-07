@@ -9,6 +9,8 @@ export interface ReviewMove {
   cpBefore?: number;
   cpAfter?: number;
   quality?: Quality;
+  /** Coup de théorie (ouverture répertoriée) : exclu de l'estimation d'Elo. */
+  book?: boolean;
 }
 
 export interface SideSummary {
@@ -22,8 +24,22 @@ export interface SideSummary {
   elo: number | null;
 }
 
-/** Nombre minimal de coups d'un camp pour estimer son Elo. */
-export const ELO_MIN_MOVES = 5;
+/** Elo moyen vers lequel on ramène les estimations sur peu de coups. */
+export const ELO_PRIOR = 1500;
+/** Nombre de coups « fictifs » au niveau moyen (plus il est grand, plus l'estimation est prudente). */
+export const ELO_PRIOR_MOVES = 10;
+
+/**
+ * Estimation stricte : la courbe ACPL → Elo est ramenée vers 1500 selon le
+ * nombre de coups réellement joués hors théorie (une partie courte sans
+ * erreur ne suffit pas à prouver un haut niveau).
+ */
+export function strictElo(acpl: number, moves: number): number | null {
+  if (moves <= 0) return null;
+  const raw = eloFromAcpl(acpl);
+  const e = ELO_PRIOR + ((raw - ELO_PRIOR) * moves) / (moves + ELO_PRIOR_MOVES);
+  return Math.round(e / 10) * 10;
+}
 
 /**
  * Elo estimé d'après la perte moyenne en centipions sur la partie :
@@ -64,7 +80,7 @@ export function summarize(moves: ReviewMove[]): Record<'white' | 'black', SideSu
     const before = 50 + 50 * sign * m.wcBefore;
     const after = 50 + 50 * sign * m.wcAfter;
     accs[m.mover].push(moveAccuracy(before, after));
-    if (m.cpBefore !== undefined && m.cpAfter !== undefined)
+    if (!m.book && m.cpBefore !== undefined && m.cpAfter !== undefined)
       losses[m.mover].push(Math.max(0, sign * (m.cpBefore - m.cpAfter)));
     out[m.mover].moves++;
     if (m.quality) out[m.mover].counts[m.quality]++;
@@ -79,7 +95,7 @@ export function summarize(moves: ReviewMove[]): Record<'white' | 'black', SideSu
     if (l.length) {
       const acpl = l.reduce((s, x) => s + x, 0) / l.length;
       out[side].acpl = Math.round(acpl);
-      if (l.length >= ELO_MIN_MOVES) out[side].elo = eloFromAcpl(acpl);
+      out[side].elo = strictElo(acpl, l.length);
     }
   }
   return out;
