@@ -4262,8 +4262,8 @@ body[data-view='home'] .bubble .avatar {
   border-radius: 8px;
 }
 .cg-wrap coords {
-  font-size: clamp(9.5px, calc(var(--board, 340px) * 0.03), 13px);
-  font-weight: 800;
+  font-size: clamp(9px, calc(var(--board, 340px) * 0.028), 12px);
+  font-weight: 600;
   opacity: 1;
 }
 .cg-wrap coords.ranks {
