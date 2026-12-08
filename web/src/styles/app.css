@@ -336,7 +336,7 @@ cg-board square.check {
   bottom: 0;
   height: 50%;
   background: var(--eval-white);
-  transition: height 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition: height 0.75s cubic-bezier(0.3, 1.25, 0.5, 1);
 }
 /* Échiquier retourné : les Blancs sont en haut. */
 .evalbar.flipped .evalbar-white {
@@ -4327,4 +4327,268 @@ details.adv > summary small {
 .mode-bar .chip-btn {
   flex: none;
   white-space: nowrap;
+}
+
+/* ═════════════ Motion ═════════════ */
+/* Barre d'onglets en verre, pastille qui glisse sous le doigt */
+.tabbar {
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  backdrop-filter: blur(24px) saturate(1.8);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tabbar button {
+  position: relative;
+  z-index: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+.tabbar button[aria-current] .tb-ic,
+.tabbar button .tb-ic {
+  background: none;
+  transition: transform 0.25s var(--ease-spring);
+}
+.tabbar button.glass-hover .tb-ic {
+  transform: scale(1.14);
+}
+.tabbar button.glass-hover {
+  color: var(--text);
+}
+.tb-glass {
+  position: absolute;
+  z-index: 0;
+  top: 4px;
+  left: 0;
+  height: calc(var(--tabbar) - 8px);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.18));
+  border: 1px solid rgb(255 255 255 / 0.75);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.9),
+    inset 0 -3px 8px rgb(21 19 18 / 0.07),
+    0 6px 16px -8px rgb(21 19 18 / 0.35),
+    0 0 0 0.5px rgb(21 19 18 / 0.08);
+  -webkit-backdrop-filter: blur(3px) saturate(1.9) brightness(1.04);
+  backdrop-filter: blur(3px) saturate(1.9) brightness(1.04);
+  transform-origin: center;
+  transition:
+    transform 0.5s cubic-bezier(0.3, 1.35, 0.5, 1),
+    width 0.3s var(--ease-out),
+    opacity 0.2s;
+  pointer-events: none;
+}
+.tb-glass.still,
+.tabbar.dragging .tb-glass {
+  transition: opacity 0.2s;
+}
+.tabbar.dragging .tb-glass {
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.95),
+    inset 0 -3px 10px rgb(21 19 18 / 0.08),
+    0 12px 24px -10px rgb(21 19 18 / 0.45),
+    0 0 0 0.5px rgb(21 19 18 / 0.1);
+}
+[data-theme='dark'] .tb-glass {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.05));
+  border-color: rgb(255 255 255 / 0.22);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 0.25),
+    inset 0 -3px 8px rgb(0 0 0 / 0.25),
+    0 6px 16px -8px rgb(0 0 0 / 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-glass {
+    transition: opacity 0.2s;
+  }
+}
+
+/* Changement d'écran : le contenu arrive en cascade */
+.page {
+  animation: none;
+}
+.page.enter > * {
+  animation: rise 0.42s var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+/* Bilan : lignes en cascade (les chiffres comptent, en JS) */
+#summary.enter .rep-row,
+#summary.enter .rep-more,
+#summary.enter .rep-cta {
+  animation: rise 0.4s var(--ease-out) backwards;
+  animation-delay: calc(120ms + var(--i, 0) * 45ms);
+}
+
+/* Série : l'éclair pivote, le chiffre roule */
+.streak-chip.bump svg {
+  animation: bolt 0.7s var(--ease-spring);
+}
+@keyframes bolt {
+  40% {
+    transform: scale(1.4) rotate(-14deg);
+  }
+}
+.roll-box {
+  display: inline-block;
+  height: 1.2em;
+  line-height: 1.2em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.roll {
+  display: flex;
+  flex-direction: column;
+  animation: roll 0.55s 0.15s cubic-bezier(0.3, 1.4, 0.5, 1) forwards;
+}
+.roll i {
+  font-style: normal;
+}
+@keyframes roll {
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+/* Exercices : réussite (étincelles, « Réussi » qui rebondit), erreur (tremblement) */
+.drill-wrap {
+  position: relative;
+}
+.sparks {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 5;
+  pointer-events: none;
+}
+.sparks i {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5b524;
+  box-shadow: 0 0 6px #ffd27a;
+  animation: spark 0.8s var(--ease-out) forwards;
+}
+.sparks i:nth-child(3n) {
+  background: #5dbb4b;
+  box-shadow: 0 0 6px #a8e39b;
+}
+@keyframes spark {
+  from {
+    opacity: 1;
+    transform: rotate(var(--r)) translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--r)) translateY(calc(-1 * var(--d))) scale(0.4);
+  }
+}
+.drill-status.solved {
+  animation: pop 0.5s var(--ease-spring);
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+.drill-wrap.shake {
+  animation: shake 0.4s;
+}
+.drill-wrap.shake::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 4px #e5383b;
+  pointer-events: none;
+  animation: fade-out 0.9s forwards;
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Feuilles du bas : montent avec un léger rebond, fond en fondu */
+dialog[open] {
+  animation: sheet-up 0.48s cubic-bezier(0.3, 1.15, 0.5, 1);
+}
+dialog[open]::backdrop {
+  animation: fade-in 0.3s;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (min-width: 700px) {
+  @keyframes sheet-up {
+    from {
+      opacity: 0;
+      transform: translateY(24px) scale(0.98);
+    }
+  }
+}
+
+/* Le coach « écrit » avant de parler */
+.bubble.talk .bubble-body p {
+  animation: fade-in 0.35s 0.75s backwards;
+}
+.bubble.talk .bubble-body::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 32px;
+  width: 30px;
+  height: 8px;
+  background: radial-gradient(circle, var(--muted) 3px, transparent 3.5px) 0 0 / 10px 8px repeat-x;
+  animation:
+    typing-dots 0.5s ease-in-out infinite alternate,
+    fade-out 0.15s 0.7s forwards;
+}
+@keyframes typing-dots {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page.enter > *,
+  #summary.enter .rep-row,
+  #summary.enter .rep-more,
+  #summary.enter .rep-cta,
+  .streak-chip.bump svg,
+  .roll,
+  .sparks i,
+  .drill-status.solved,
+  .drill-wrap.shake,
+  dialog[open],
+  dialog[open]::backdrop,
+  .bubble.talk .bubble-body p {
+    animation: none;
+  }
+  .roll {
+    transform: translateY(-50%);
+  }
+  .bubble.talk .bubble-body::after {
+    display: none;
+  }
 }

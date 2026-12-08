@@ -74,6 +74,8 @@ import { $, esc, shortDate } from './ui/dom';
 import { progressHtml } from './ui/progressView';
 import { settingsHtml } from './ui/settingsView';
 import { matchEndHtml, matchSectionHtml } from './ui/matchView';
+import { type TabGlass, initTabGlass } from './ui/tabGlass';
+import { countUp, reducedMotion, replayClass, stagger, tween } from './ui/motion';
 import { askPersistence, backupName, exportData, importData } from './backup';
 import { ReviewPool, poolSize } from './engine/pool';
 import { type RemoteEval, cloudEval, serverAnalyse, serverHealth } from './engine/remote';
@@ -89,6 +91,8 @@ type View = 'home' | 'review' | 'analysis' | 'train' | 'progress';
 const DRAW_ACCEPT: Record<CoachId, number> = { charlotte: 150, yassir: 0, william: -200, henri: -60 };
 const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Bilan', analysis: 'Analyse', train: 'Entraînement', progress: 'Ma progression' };
 type Tool = 'hand' | 'eraser' | Piece;
+/** Premier affichage : la pastille des onglets se pose sans animation. */
+let wasViewSet = false;
 
 interface Line {
   info: InfoLine;
@@ -192,6 +196,13 @@ export class App {
     done: number;
     say: SayKey;
   } | null = null;
+  private tabGlass: TabGlass | null = null;
+  private shownStreak: number | null = null;
+  private pageEnter = false;
+  private pageEnterT = 0;
+  private sumAnimated: Game | null = null;
+  private sumHtml = '';
+  private evalShown: number | null = null;
   private themeStats: ThemeStats = loadJSON<ThemeStats>('themes') ?? {};
   private themeLevel: ThemeLevel = loadJSON<ThemeLevel>('themeLevel') ?? 'normal';
   private themeLoading = '';
@@ -301,6 +312,7 @@ export class App {
     $('#back-btn').innerHTML = `${icons.back}<span>Bilan</span>`;
     for (const el of document.querySelectorAll<HTMLElement>('.tb-ic, .chip-btn [data-icon]')) el.innerHTML = icons[el.dataset.icon as keyof typeof icons];
     $('#games-btn').innerHTML = icons.download;
+    this.tabGlass = initTabGlass($('#tabbar'));
     void loadOpenings().then(b => (this.book = b));
     applyBoardStyle(this.s.boardTheme, this.s.pieceSet);
     unlockAudioOnGesture();
@@ -331,6 +343,7 @@ export class App {
     }
     stopSpeaking();
     if (this.retry && view !== 'review') this.coachAction('retry-cancel');
+    if (view !== this.view || !wasViewSet) this.pageEnter = true;
     this.view = view;
     if (step) this.revStep = step;
     const hasGame = this.game.line().length >= 2;
@@ -345,8 +358,11 @@ export class App {
     b.dataset.view = view;
     b.dataset.screen = screen;
     b.classList.toggle('show-engine', this.showEngine);
-    for (const t of document.querySelectorAll<HTMLElement>('#tabbar button'))
-      t.toggleAttribute('aria-current', t.dataset.view === (this.match && view === 'analysis' ? 'train' : view === 'progress' ? 'home' : view));
+    const tabs = [...document.querySelectorAll<HTMLElement>('#tabbar button')];
+    const curTab = this.match && view === 'analysis' ? 'train' : view === 'progress' ? 'home' : view;
+    for (const t of tabs) t.toggleAttribute('aria-current', t.dataset.view === curTab);
+    this.tabGlass?.sync(tabs.findIndex(t => t.dataset.view === curTab), !!wasViewSet);
+    wasViewSet = true;
     $('#screen-title').textContent = this.match && view === 'analysis' ? `Contre ${COACHES[this.match.coach].name}` : VIEW_TITLE[view];
     b.classList.toggle('matching', !!this.match && view === 'analysis');
     this.renderPage();
@@ -367,7 +383,12 @@ export class App {
     const chip = $('#streak-chip');
     if (chip) {
       const st = streak(this.days, Date.now());
-      chip.innerHTML = `${icons.bolt}<b>${st.count}</b>`;
+      const up = this.shownStreak !== null && st.count > this.shownStreak && !reducedMotion();
+      chip.innerHTML = up
+        ? `${icons.bolt}<b class="roll-box"><span class="roll"><i>${this.shownStreak}</i><i>${st.count}</i></span></b>`
+        : `${icons.bolt}<b>${st.count}</b>`;
+      if (up) replayClass(chip, 'bump');
+      this.shownStreak = st.count;
       chip.classList.toggle('today', st.today);
       chip.setAttribute('aria-label', `Série : ${st.count} jour${st.count > 1 ? 's' : ''}`);
     }
@@ -385,11 +406,19 @@ export class App {
           : this.view === 'progress'
             ? progressHtml(progressStats(this.recent), this.recent)
             : this.homeHtml();
+    // Nouvel écran : le contenu arrive en cascade.
+    if (this.pageEnter) {
+      this.pageEnter = false;
+      stagger(el.children);
+      replayClass(el, 'enter');
+      clearTimeout(this.pageEnterT);
+      this.pageEnterT = window.setTimeout(() => el.classList.remove('enter'), 900);
+    }
   }
 
-  private coachBubble(text: string, extraId = '', id: CoachId = this.s.coachId): string {
+  private coachBubble(text: string, extraId = '', id: CoachId = this.s.coachId, talk = false): string {
     const speaker = 'speechSynthesis' in window ? `<button class="speak" data-action="speak" aria-label="Écouter ${coachLabel(id)}">${icons.volume}</button>` : '';
-    return `<div class="bubble" data-coach="${id}" ${extraId ? `id="${extraId}"` : ''}>${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small>${speaker}<p>${text}</p></div></div>`;
+    return `<div class="bubble${talk && !reducedMotion() ? ' talk' : ''}" data-coach="${id}" ${extraId ? `id="${extraId}"` : ''}>${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small>${speaker}<p>${text}</p></div></div>`;
   }
 
   private say(k: SayKey, c?: SayCtx): string {
@@ -456,7 +485,7 @@ export class App {
     ).join('');
     return `
       <div class="greet"><small>${hello}</small><h1>Prêt pour ta prochaine partie&nbsp;?</h1></div>
-      ${this.coachBubble(this.say(has ? 'homeBack' : 'homeNew'))}
+      ${this.coachBubble(this.say(has ? 'homeBack' : 'homeNew'), '', this.s.coachId, this.pageEnter)}
       <div class="h-acts">
         <button class="h-act ink" data-action="games">${icons.download}<span>Importer une partie</span></button>
         <button class="h-act" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
@@ -684,7 +713,7 @@ export class App {
     const info = themeInfoHtml(dr.kind === 'theme' ? [dr.id] : dr.kind === 'daily' ? (this.daily?.themes ?? []) : []);
     return `
       <div class="drill-status ${st}">${st === 'solved' ? (d?.helped ? 'Résolu avec aide' : 'Réussi du premier coup !') : st === 'shown' ? 'Solution' : st === 'wrong' ? 'Pas ce coup-là' : `Trait aux ${turn}`}</div>
-      ${this.coachBubble(this.say(key, ctx))}
+      ${this.coachBubble(this.say(key, ctx), '', this.s.coachId, true)}
       ${actions}
       ${info}`;
   }
@@ -692,7 +721,10 @@ export class App {
   private onDrill(st: DrillState): void {
     const dr = this.drill;
     if (!dr) return;
-    if (st === 'wrong') dr.say = 'drillWrong';
+    if (st === 'wrong') {
+      dr.say = 'drillWrong';
+      replayClass($('#drill-board')?.closest('.drill-wrap') ?? null, 'shake');
+    }
     if (st === 'good') dr.say = 'drillGood';
     if (st === 'solved' || st === 'shown') {
       const clean = st === 'solved' && !dr.d.helped;
@@ -707,13 +739,25 @@ export class App {
         saveJSON('daily', this.daily);
       }
       if (st === 'solved') this.markActive();
-      if (st === 'solved') $('#drill-board')?.closest('.drill-wrap')?.classList.add('win');
+      if (st === 'solved') {
+        const wrap = $('#drill-board')?.closest('.drill-wrap');
+        wrap?.classList.add('win');
+        if (wrap && !reducedMotion()) {
+          const sp = document.createElement('div');
+          sp.className = 'sparks';
+          sp.setAttribute('aria-hidden', 'true');
+          sp.innerHTML = Array.from({ length: 12 }, (_, i) => `<i style="--r:${i * 30}deg;--d:${50 + (i % 3) * 18}px"></i>`).join('');
+          wrap.append(sp);
+          window.setTimeout(() => sp.remove(), 1200);
+        }
+      }
     }
     const ui = $('#drill-ui');
     if (ui) ui.innerHTML = this.drillUiHtml();
   }
 
   private exitDrill(): void {
+    this.pageEnter = true;
     this.drill?.d.destroy();
     this.drill = null;
     document.body.classList.remove('drilling');
@@ -1769,7 +1813,7 @@ export class App {
       const c = QUALITY_INFO[q].color;
       return `<div class="rep-row" style="--qc:${c}"><span class="rep-lbl">${QUALITY_INFO[q].label}</span>${cell(q, 'white')}<span class="qbadge">${qualityGlyph(q)}</span>${cell(q, 'black')}</div>`;
     };
-    el.innerHTML = `
+    const html = `
       ${this.coachBubble(quote)}
       <div class="card rep">
         <div class="rep-row rep-head"><span class="rep-lbl">Joueurs</span>${player('white')}<span></span>${player('black')}</div>
@@ -1785,6 +1829,18 @@ export class App {
         <button class="btn" data-action="summary-redo">${icons.restart}<span>Réanalyser</span></button>
       </div>
       <div class="rep-cta"><button class="btn primary big wide" data-action="review-start">${icons.play}<span>Démarrer le bilan</span>${n ? `<small>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''}</small>` : ''}</button></div>`;
+    // Rien de changé : on ne redessine pas (sinon les animations repartent ou s'interrompent).
+    if (html === this.sumHtml && el.querySelector('.rep')) return;
+    this.sumHtml = html;
+    el.innerHTML = html;
+    // Premier affichage du bilan de cette partie : les chiffres comptent, les lignes arrivent en cascade.
+    if (this.sumAnimated !== this.game) {
+      this.sumAnimated = this.game;
+      stagger(el.querySelectorAll('.rep-row, .rep-more, .rep-cta'), 14);
+      replayClass(el, 'enter');
+      window.setTimeout(() => el.classList.remove('enter'), 1400);
+      for (const b of el.querySelectorAll<HTMLElement>('.sum-acc, .rep-elo b, .sum-n.has')) countUp(b, 1000);
+    }
     this.animateSummary(el);
   }
 
@@ -2960,7 +3016,17 @@ export class App {
       } else if (chess?.isDraw()) label = '½-½';
       fill.style.height = `${pct}%`;
       const whiteLeads = pct >= 50;
-      txt.textContent = chess?.isGameOver() ? label : compactScore(score, false);
+      if (!chess?.isGameOver() && score.type === 'cp') {
+        // Le chiffre défile jusqu'au nouveau score quand il change nettement.
+        const v = Math.abs(score.value) / 100;
+        const from = this.evalShown;
+        const fmt = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
+        tween(txt, from != null && Math.abs(v - from) >= 0.3 ? from : v, v, fmt, 500);
+        this.evalShown = v;
+      } else {
+        tween(txt, 0, 0, () => (chess?.isGameOver() ? label : compactScore(score, false)));
+        this.evalShown = null;
+      }
       txt.classList.toggle('on-white', whiteLeads);
       // Le score s'affiche du côté du camp qui mène.
       txt.classList.toggle('at-bottom', whiteLeads === (this.orientation === 'white'));
