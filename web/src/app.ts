@@ -450,11 +450,11 @@ export class App {
     const daily = this.daily?.date === dayKey(now) ? this.daily : null;
     if (!daily && this.dailyState === 'idle') void this.loadDaily();
     if (daily) {
-      const turn = daily.fen.split(' ')[1] === 'b' ? 'Les Noirs' : 'Les Blancs';
+      const turn = daily.fen.split(' ')[1] === 'b' ? 'Noirs' : 'Blancs';
       const tl = themeLabels(daily.themes);
       cards.push(
         row('daily-start', icons.bolt, '#f59e0b', daily.result ? 'Défi du jour réussi ✓' : 'Défi du jour',
-          `${daily.rating ? `Niveau ${daily.rating} · ` : ''}${esc(tl[0] ?? `${turn} jouent`)}`),
+          `${daily.rating ? `Niveau ${daily.rating} · ` : ''}${esc(tl[0] ?? `Trait aux ${turn}`)}`),
       );
     }
     const due = dueExercises(this.exercises, now);
@@ -635,7 +635,7 @@ export class App {
     const dr = this.drill!;
     const d = dr.d as Drill | null;
     const st: DrillState = d?.state ?? 'play';
-    const turn = d ? (d.color === 'white' ? 'les Blancs' : 'les Noirs') : '';
+    const turn = d ? (d.color === 'white' ? 'Blancs' : 'Noirs') : '';
     const key: SayKey = st === 'solved' ? 'drillSolved' : st === 'shown' ? 'drillShown' : dr.say;
     const ctx = dr.kind === 'daily' ? { rating: this.daily?.rating } : {};
     const done = st === 'solved' || st === 'shown';
@@ -647,7 +647,7 @@ export class App {
       : `<div class="btn-row"><button class="btn" data-action="drill-hint">${icons.bulb}<span>Indice</span></button>
          <button class="btn" data-action="drill-solution"><span>Solution</span></button></div>`;
     return `
-      <div class="drill-status ${st}">${st === 'solved' ? (d?.helped ? 'Résolu avec aide' : 'Réussi du premier coup !') : st === 'shown' ? 'Solution' : st === 'wrong' ? 'Pas ce coup-là' : `À ${turn} de jouer`}</div>
+      <div class="drill-status ${st}">${st === 'solved' ? (d?.helped ? 'Résolu avec aide' : 'Réussi du premier coup !') : st === 'shown' ? 'Solution' : st === 'wrong' ? 'Pas ce coup-là' : `Trait aux ${turn}`}</div>
       ${this.coachBubble(this.say(key, ctx))}
       ${actions}`;
   }
