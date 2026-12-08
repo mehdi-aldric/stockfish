@@ -2075,7 +2075,11 @@ cg-board square.move-dest:hover {
   height: 18px;
 }
 .toolbar .tb-nav .tb-step {
-  width: 54px;
+  width: 62px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   background: var(--accent);
   color: var(--accent-text);
   transition:

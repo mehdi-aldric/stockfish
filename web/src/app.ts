@@ -1280,10 +1280,8 @@ export class App {
         <button class="icon-btn" data-action="more" aria-label="Plus d’outils">${icons.more}</button>`}
       </div>
       <div class="tb-nav">
-        <button class="icon-btn tb-end" data-action="first" aria-label="Début" ${canBack ? '' : 'disabled'}>${icons.first}</button>
         <button class="icon-btn tb-step" data-action="back" aria-label="Coup précédent" ${canBack ? '' : 'disabled'}>${icons.back}</button>
         <button class="icon-btn tb-step" data-action="forward" aria-label="Coup suivant" ${canFwd ? '' : 'disabled'}>${icons.forward}</button>
-        <button class="icon-btn tb-end" data-action="last" aria-label="Fin" ${canFwd ? '' : 'disabled'}>${icons.last}</button>
       </div>`;
   }
 
@@ -3505,6 +3503,7 @@ export class App {
       } else if (this.review) this.reviewPump();
       else this.analyse();
     });
+    this.bindHoldNav();
     // Pas de zoom par pincement (iOS ignore user-scalable=no).
     document.addEventListener('gesturestart', e => e.preventDefault());
     document.addEventListener('keydown', e => {
@@ -3518,6 +3517,56 @@ export class App {
       d.addEventListener('click', e => {
         if (e.target === d) d.close();
       });
+  }
+
+  /** Appui long sur précédent / suivant : défile les coups de plus en plus vite. */
+  private bindHoldNav(): void {
+    let timer = 0;
+    let a: 'back' | 'forward' | null = null;
+    let fired = false;
+    let suppressUntil = 0;
+    const pos = () => (this.preview ? `p${this.preview.idx}` : this.game.cur.id);
+    const stop = () => {
+      clearTimeout(timer);
+      if (fired) suppressUntil = performance.now() + 450;
+      a = null;
+      fired = false;
+    };
+    const step = (delay: number) => {
+      if (!a) return;
+      const before = pos();
+      this.nav(a);
+      if (pos() === before) return stop();
+      timer = window.setTimeout(() => step(Math.max(60, delay * 0.85)), delay);
+    };
+    document.addEventListener('pointerdown', e => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tb-nav [data-action="back"], .tb-nav [data-action="forward"]');
+      if (!b || b.disabled || e.button > 0) return;
+      stop();
+      suppressUntil = 0;
+      a = b.dataset.action as 'back' | 'forward';
+      timer = window.setTimeout(() => {
+        fired = true;
+        navigator.vibrate?.(8);
+        step(170);
+      }, 350);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(ev, stop);
+    // Le clic qui suit un appui long ne doit pas ajouter un coup de plus.
+    document.addEventListener(
+      'click',
+      e => {
+        if (performance.now() < suppressUntil && (e.target as HTMLElement).closest?.('.tb-nav')) {
+          e.stopPropagation();
+          e.preventDefault();
+          suppressUntil = 0;
+        }
+      },
+      true,
+    );
+    document.addEventListener('contextmenu', e => {
+      if ((e.target as HTMLElement).closest?.('.tb-nav')) e.preventDefault();
+    });
   }
 
   private nav(a: 'first' | 'back' | 'forward' | 'last'): void {
