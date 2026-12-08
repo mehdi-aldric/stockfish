@@ -3538,6 +3538,13 @@ export class App {
         else if (dr) this.nextFault(dr.queue, dr.done + 1);
         break;
       }
+      case 'mc-toggle': {
+        const row = el.closest('.mc');
+        const open = !row?.classList.contains('open');
+        row?.classList.toggle('open', open);
+        el.setAttribute('aria-expanded', String(open));
+        break;
+      }
       case 'themes':
         this.setView('train');
         document.getElementById('themes')?.scrollIntoView({ block: 'start' });

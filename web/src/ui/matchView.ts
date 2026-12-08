@@ -30,9 +30,10 @@ export function matchSectionHtml(
     const r = records[id];
     const rec = r && r.w + r.d + r.l ? `${r.w} V · ${r.d} N · ${r.l} D` : id === 'charlotte' ? 'Jamais affrontée' : 'Jamais affronté';
     return `<div class="mc" style="--ac:${c.color}">
-      ${coachAvatar(id, 56)}
-      <div class="mc-txt"><b>${c.name} <span class="elo">${BOTS[id].elo}</span></b><small>${MATCH_PERSONA[id]}</small><small class="mc-rec">${rec}</small></div>
+      <button class="mc-who" data-action="mc-toggle" aria-expanded="false" aria-label="${c.name} : voir son caractère">
+        ${coachAvatar(id, 40)}<b>${c.name}</b><span class="elo">${BOTS[id].elo}</span>${icons.chevron}</button>
       <button class="btn ${r?.w ? '' : 'primary'}" data-action="match-start" data-v="${id}">Jouer</button>
+      <div class="mc-more"><p>${MATCH_PERSONA[id]}</p><small class="mc-rec">${rec}</small></div>
     </div>`;
   }).join('');
   return `<div class="sect">Affronter les coachs</div>
