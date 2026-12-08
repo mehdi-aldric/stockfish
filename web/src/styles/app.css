@@ -4160,3 +4160,63 @@ body[data-view='home'] .streak-chip {
   height: 18px;
   color: var(--muted);
 }
+/* v5.1 : damier dès le haut, coachs en disques simples, actions plus fines */
+body[data-view='home'] .topbar {
+  position: relative;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body[data-view='home']::before {
+  height: 520px;
+  -webkit-mask: linear-gradient(#000 35%, transparent);
+  mask: linear-gradient(#000 35%, transparent);
+}
+.ring-face {
+  width: min(18vw, 70px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ac) 22%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent);
+}
+.ring:active .ring-face {
+  transform: scale(0.95);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent);
+}
+.ring-face img {
+  display: block;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  object-fit: cover;
+  object-position: center;
+}
+.h-act {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: 15px;
+}
+.h-act svg {
+  width: 20px;
+  height: 20px;
+}
+.h-act,
+.h-act.ink {
+  box-shadow: 0 3px 0 var(--edge);
+}
+.h-act.ink {
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 55%, var(--bg));
+}
+.h-acts {
+  grid-template-columns: 1.25fr 1fr;
+}
+.h-act {
+  white-space: nowrap;
+  font-size: 14.5px;
+}
