@@ -4254,3 +4254,22 @@ body[data-view='home'] .bubble .avatar {
   object-fit: cover;
   object-position: center;
 }
+
+/* Coordonnées lisibles sur tous les échiquiers : plus grandes, écartées des coins */
+#board,
+.drill-board,
+#drill-board {
+  border-radius: 8px;
+}
+.cg-wrap coords {
+  font-size: clamp(9.5px, calc(var(--board, 340px) * 0.03), 13px);
+  font-weight: 800;
+  opacity: 1;
+}
+.cg-wrap coords.ranks {
+  left: 3px;
+  top: 3px;
+}
+.cg-wrap coords.files coord {
+  padding: 0 3px 3px 0;
+}
