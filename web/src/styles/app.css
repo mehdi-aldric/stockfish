@@ -1,20 +1,57 @@
-/* ───────────── Thème ───────────── */
+/* ───────────── Polices (auto-hébergées, voir public/fonts/LICENSES.md) ───────────── */
+@font-face {
+  font-family: 'Satoshi';
+  src: url('/fonts/satoshi-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Satoshi';
+  src: url('/fonts/satoshi-900.woff2') format('woff2');
+  font-weight: 800 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/plus-jakarta-sans.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('/fonts/geist.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* ───────────── Thème Chessknova (docs/DESIGN.md) ───────────── */
 :root {
-  --sq-light: #ecd7b3;
-  --sq-dark: #a87b55;
-  --bg: #f3efe8;
+  --sq-light: #eef6fd;
+  --sq-dark: #86bfea;
+  --bg: #f2f8fd;
   --surface: #ffffff;
-  --surface-2: #ebe5da;
-  --text: #24201b;
-  --muted: #776e62;
-  --border: #d9d0c2;
-  --accent: #2f7d32;
-  --accent-text: #ffffff;
-  --danger: #b3261e;
-  --focus: #2f7d32;
-  --eval-white: #f7f5f1;
-  --eval-black: #3b3732;
-  --radius: 12px;
+  --surface-2: #e4f1fc;
+  --text: #0e2a47;
+  --muted: #4b6077;
+  --border: #dce8f3;
+  --accent: #45b1f5;
+  --accent-strong: #2c9de8;
+  --accent-text: #0b2440;
+  --navy: #0e2a47;
+  --sun: #ffb547;
+  --danger: #e5383b;
+  --focus: #2c9de8;
+  --eval-white: #f7fbff;
+  --eval-black: #0e2a47;
+  --radius: 18px;
+  --radius-sm: 12px;
+  --radius-lg: 24px;
+  --shadow: 0 1px 2px rgb(14 42 71 / 0.06), 0 8px 24px -12px rgb(14 42 71 / 0.18);
+  --font-display: 'Satoshi', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-data: 'Geist', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.5, 0.5, 1);
   --tap: 44px;
   --topbar: 52px;
   --toolbar: 56px;
@@ -42,17 +79,20 @@ body {
   }
 }
 [data-theme='dark'] {
-  --bg: #161512;
-  --surface: #23211e;
-  --surface-2: #302e2a;
-  --text: #e8e3da;
-  --muted: #9d968b;
-  --border: #3a3732;
-  --eval-black: #2b2925;
-  --accent: #5fae4f;
-  --accent-text: #10210d;
-  --danger: #ef6b62;
-  --focus: #7fcf6d;
+  --bg: #08182b;
+  --surface: #10243d;
+  --surface-2: #17304f;
+  --text: #eaf4ff;
+  --muted: #a9bed6;
+  --border: #1f3a5c;
+  --eval-black: #05101e;
+  --accent: #5cc0ff;
+  --accent-strong: #7fceff;
+  --accent-text: #06182b;
+  --navy: #05101e;
+  --danger: #ff6b5b;
+  --focus: #7fceff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
 
@@ -73,13 +113,7 @@ body {
   overscroll-behavior-y: none;
   background: var(--bg);
   color: var(--text);
-  font:
-    15px/1.35 system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    'Helvetica Neue',
-    sans-serif;
+  font: 500 15px/1.4 var(--font-body);
   -webkit-tap-highlight-color: transparent;
 }
 button,
@@ -1172,6 +1206,10 @@ dialog::backdrop {
 }
 
 /* ───────────── Thèmes d'échiquier ───────────── */
+html[data-board='sky'] {
+  --sq-light: #eef6fd;
+  --sq-dark: #86bfea;
+}
 html[data-board='wood'] {
   --sq-light: #ecd7b3;
   --sq-dark: #a87b55;
@@ -1198,6 +1236,7 @@ html[data-board='marble'] cg-board {
     100% 100%,
     25% 25%;
 }
+html[data-board='sky'] cg-board,
 html[data-board='green'] cg-board,
 html[data-board='blue'] cg-board {
   background-image: conic-gradient(
@@ -1785,3 +1824,270 @@ body.retrying .evalbar {
   }
 }
 .sum-coach{margin-top:8px;width:100%}
+
+
+/* ═════════════ Charte Chessknova : formes, typographie, profondeur ═════════════ */
+body {
+  background-image: radial-gradient(900px 420px at 90% -120px, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%);
+  background-repeat: no-repeat;
+}
+h1,
+h2,
+h3,
+.sheet header h2 {
+  font-family: var(--font-display);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+.eval-big,
+.sum-acc,
+.sum-elo,
+.evalbar-text,
+.depth,
+.score,
+.pv,
+.moves,
+.coach-eval,
+.graph-foot {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+.eval-big {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.sum-acc {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 30px;
+  letter-spacing: -0.03em;
+}
+
+/* Cartes : blanches, très arrondies, ombre douce */
+.card,
+.moves,
+.summary.card {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.card {
+  padding: 10px 12px;
+}
+
+/* Échiquier et barre d'évaluation arrondis */
+#board {
+  border-radius: 14px;
+  box-shadow: var(--shadow), 0 0 0 1px rgb(14 42 71 / 0.06);
+}
+.evalbar {
+  border-radius: 999px;
+  box-shadow: none;
+}
+.evalbar-mid {
+  background: rgb(69 177 245 / 0.7);
+}
+cg-board square.last-move {
+  background-color: rgb(255 214 102 / 0.82);
+}
+cg-board square.selected {
+  background-color: rgb(30 127 208 / 0.45);
+}
+cg-board square.move-dest {
+  background: radial-gradient(rgb(14 42 71 / 0.35) 19%, rgb(0 0 0 / 0) 20%);
+}
+cg-board square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 79%, rgb(14 42 71 / 0.3) 80%);
+}
+cg-board square.move-dest:hover {
+  background: rgb(30 127 208 / 0.25);
+}
+
+/* Boutons en pilule */
+.btn {
+  border-radius: 999px;
+  font-weight: 700;
+  padding: 0 16px;
+  transition:
+    transform 0.12s var(--ease-out),
+    background 0.15s;
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn.primary {
+  box-shadow: 0 6px 16px -8px var(--accent);
+}
+.chip {
+  font-weight: 700;
+}
+.seg {
+  border-radius: 999px;
+  padding: 3px;
+}
+.seg button {
+  border-radius: 999px;
+  font-weight: 700;
+}
+.tabs button {
+  font-weight: 700;
+}
+.tabs button[aria-selected='true'] {
+  background: var(--navy);
+  color: #fff;
+  box-shadow: none;
+}
+[data-theme='dark'] .tabs button[aria-selected='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.icon-btn {
+  border-radius: 14px;
+}
+
+/* Coups : coup courant en pastille bleu nuit */
+.mv {
+  border-radius: 999px;
+}
+.mv.active {
+  background: var(--navy);
+  color: #fff;
+}
+[data-theme='dark'] .mv.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.mv.var,
+[data-theme='dark'] .mv.var {
+  color: var(--accent-strong);
+}
+.mv.fork::before {
+  background: var(--accent-strong);
+}
+.q .qi,
+.qbadge .qi {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+}
+.mv .q .qi {
+  width: 0.95em;
+  height: 0.95em;
+}
+
+/* Barre d'outils flottante bleu nuit */
+.toolbar {
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--safe-bottom));
+  min-height: var(--toolbar);
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--navy);
+  box-shadow: 0 10px 30px -12px rgb(14 42 71 / 0.6);
+}
+#app {
+  padding-bottom: calc(var(--toolbar) + var(--safe-bottom) + 24px);
+}
+.toolbar .icon-btn,
+.toolbar .tb-btn,
+.toolbar .tb-btn svg {
+  color: #d5e6f7;
+}
+.toolbar .icon-btn:disabled {
+  opacity: 0.25;
+}
+.toolbar .icon-btn[aria-pressed='true'] {
+  color: var(--accent);
+}
+.toolbar .icon-btn:active:not(:disabled),
+.toolbar .tb-btn:active {
+  background: rgb(255 255 255 / 0.1);
+}
+.toolbar .tb-go {
+  border-radius: 16px;
+  font-weight: 800;
+}
+
+/* Interrupteur et pastilles de catégorie */
+.qbadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--qc, var(--accent));
+  color: #fff;
+  font: 800 10.5px/1 var(--font-body);
+  vertical-align: 2px;
+}
+.qbadge .qi {
+  width: 13px;
+  height: 13px;
+}
+
+/* Bilan */
+.summary.card {
+  padding: 14px;
+}
+
+/* Carte du coach : avatar + nom */
+.avatar {
+  flex: none;
+  width: var(--as, 36px);
+  height: var(--as, 36px);
+  border-radius: calc(var(--as, 36px) * 0.35);
+  display: grid;
+  place-items: center;
+  background: var(--ac);
+  color: #fff;
+  font: 900 calc(var(--as, 36px) * 0.46) / 1 var(--font-display);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.14);
+}
+.coach {
+  border-left: 0;
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  background: var(--surface);
+}
+.coach-head {
+  align-items: flex-start;
+}
+.coach-main {
+  flex: 1;
+  min-width: 0;
+}
+.coach-who {
+  font: 700 12px var(--font-body);
+  color: var(--muted);
+}
+.coach-title {
+  font: 900 18px/1.2 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.coach-title .qbadge {
+  background: var(--qc);
+  margin-right: 2px;
+}
+.coach-title .san {
+  font-family: var(--font-display);
+}
+.coach.in .avatar {
+  animation: coach-pop 0.4s var(--ease-spring);
+}
+.coach-eval {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.coach .tag {
+  background: color-mix(in srgb, var(--qc) 16%, var(--surface-2));
+}
+.coach-nav {
+  border-top-color: var(--border);
+}
+[data-theme='dark'] .mv.active .q {
+  color: var(--accent-text);
+}

@@ -1,4 +1,4 @@
-# Analyse d'échecs · Stockfish 19 (PWA mobile)
+# Chessknova · analyse d'échecs (PWA mobile, Stockfish 19)
 
 Application web d'analyse d'échecs pensée pour le téléphone : échiquier
 chessground, règles chess.js, moteur **Stockfish 19** (paquet npm `stockfish`)

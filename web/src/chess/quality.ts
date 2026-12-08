@@ -13,18 +13,36 @@ export type Quality =
   | 'miss'
   | 'blunder';
 
-export const QUALITY_INFO: Record<Quality, { label: string; symbol: string; color: string }> = {
-  brilliant: { label: 'Brillant', symbol: '!!', color: '#1baca6' },
-  great: { label: 'Excellent', symbol: '!', color: '#5c8bb0' },
-  best: { label: 'Meilleur', symbol: '★', color: '#7fa650' },
-  excellent: { label: 'Très bien', symbol: '✓', color: '#96bc4b' },
-  good: { label: 'Bon', symbol: '✓', color: '#9aab86' },
-  book: { label: 'Théorique', symbol: '≡', color: '#a88865' },
-  inaccuracy: { label: 'Imprécision', symbol: '?!', color: '#e6b400' },
-  mistake: { label: 'Erreur', symbol: '?', color: '#e58f2a' },
-  miss: { label: 'Coup manqué', symbol: '✕', color: '#ee6b55' },
-  blunder: { label: 'Gaffe', symbol: '??', color: '#ca3431' },
+/** Icônes (grille 24 px, trait arrondi) pour les catégories sans signe d'échecs. */
+export const QUALITY_ICONS = {
+  star: '<path d="M12 3.5l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.4l-5.1 2.7 1-5.6-4.1-4 5.7-.8z" fill="currentColor"/>',
+  check: '<path d="M5 12.5 10 17.5 19.5 7"/>',
+  thumb:
+    '<path d="M7.5 10.5v9.5h-3v-9.5z"/><path d="M7.5 10.5 11 4c1.6 0 2.6 1.2 2.2 2.9l-.7 3.1h5.6a2 2 0 0 1 2 2.4l-1.2 5.9a2 2 0 0 1-2 1.7H7.5"/>',
+  book: '<path d="M12 6.5C10 5 7 4.6 3.5 5.2v13.3c3.5-.6 6.5-.2 8.5 1.3 2-1.5 5-1.9 8.5-1.3V5.2C17 4.6 14 5 12 6.5z"/><path d="M12 6.5v13.3"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
+} as const;
+
+export const QUALITY_INFO: Record<Quality, { label: string; symbol: string; color: string; icon?: keyof typeof QUALITY_ICONS }> = {
+  brilliant: { label: 'Brillant', symbol: '!!', color: '#14c1b4' },
+  great: { label: 'Excellent', symbol: '!', color: '#4f8df7' },
+  best: { label: 'Meilleur', symbol: '★', color: '#5dbb4b', icon: 'star' },
+  excellent: { label: 'Très bien', symbol: '✓', color: '#88c743', icon: 'check' },
+  good: { label: 'Bon', symbol: '👍', color: '#9db4a0', icon: 'thumb' },
+  book: { label: 'Théorique', symbol: '≡', color: '#b59472', icon: 'book' },
+  inaccuracy: { label: 'Imprécision', symbol: '?!', color: '#f5b524' },
+  mistake: { label: 'Erreur', symbol: '?', color: '#ff8a3d' },
+  miss: { label: 'Coup manqué', symbol: '✕', color: '#ff6b5b', icon: 'target' },
+  blunder: { label: 'Gaffe', symbol: '??', color: '#e5383b' },
 };
+
+/** Signe d'un coup en HTML : signe d'échecs (!!, ?!…) ou icône. */
+export function qualityGlyph(q: Quality, stroke = 2.6): string {
+  const i = QUALITY_INFO[q];
+  return i.icon
+    ? `<svg class="qi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${QUALITY_ICONS[i.icon]}</svg>`
+    : i.symbol;
+}
 
 /** Barème de classement des coups. */
 export type Scale = 'chesscom' | 'lichess';

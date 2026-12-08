@@ -7,7 +7,8 @@ import { Chess, type Square } from 'chess.js';
 
 import { Game, type MoveNode } from './chess/game';
 import { type OpeningBook, findOpening, loadOpenings, positionKey } from './chess/openings';
-import { type PositionEval, type Quality, QUALITY_INFO, classifyMove, expectedPoints } from './chess/quality';
+import { type PositionEval, type Quality, QUALITY_ICONS, QUALITY_INFO, classifyMove, expectedPoints, qualityGlyph } from './chess/quality';
+import { COACHES, type CoachId, coachAvatar, coachLabel } from './ui/coaches';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
   type SetupState,
@@ -625,7 +626,7 @@ export class App {
       ].join(' ');
       const q = this.mode === 'play' && !this.game.chess().isGameOver() ? undefined : this.qualityOf(m);
       const glyph = q
-        ? `<span class="q q-${q}" style="--qc:${QUALITY_INFO[q].color}" title="${QUALITY_INFO[q].label}">${QUALITY_INFO[q].symbol}</span>`
+        ? `<span class="q q-${q}" style="--qc:${QUALITY_INFO[q].color}" title="${QUALITY_INFO[q].label}">${qualityGlyph(q)}</span>`
         : '';
       html += `<button class="${cls}" data-action="goto" data-id="${m.id}">${esc(localizeSan(m.san, this.s.lang))}${glyph}</button>`;
     });
@@ -1123,7 +1124,7 @@ export class App {
         <span class="sum-cp">${sum.white.acpl ?? '–'}</span>
         <span class="sum-cp">${sum.black.acpl ?? '–'}</span>
         ${Q_ORDER.map(
-          q => `<span class="sum-lbl"><span class="q" style="--qc:${QUALITY_INFO[q].color}">${QUALITY_INFO[q].symbol}</span> ${QUALITY_INFO[q].label}</span>
+          q => `<span class="sum-lbl"><span class="qbadge" style="--qc:${QUALITY_INFO[q].color}">${qualityGlyph(q)}</span> ${QUALITY_INFO[q].label}</span>
             ${cell(q, 'white')}${cell(q, 'black')}`,
         ).join('')}
       </div>
@@ -1445,8 +1446,11 @@ export class App {
     this.coachShownFor = n.id;
     el.innerHTML = `
       <div class="coach-head">
-        <span class="coach-badge" aria-hidden="true">${info.symbol}</span>
-        <div class="coach-title">${this.rich(e.title)}</div>
+        ${coachAvatar(this.s.coachId, 40)}
+        <div class="coach-main">
+          <div class="coach-who">${coachLabel(this.s.coachId)}</div>
+          <div class="coach-title"><span class="qbadge" aria-hidden="true">${qualityGlyph(q)}</span> ${this.rich(e.title)}</div>
+        </div>
         <span class="coach-eval" title="Évaluation avant → après">${fmtScore(before.score)} → ${fmtScore(after.score)}</span>
       </div>
       ${e.lines.map(l => `<p>${this.rich(l)}</p>`).join('')}
@@ -1500,7 +1504,7 @@ export class App {
       const ok = r.state === 'ok';
       const info = QUALITY_INFO[r.q ?? 'good'];
       color = ok ? '#7fa650' : info.color;
-      symbol = ok ? '✓' : info.symbol;
+      symbol = ok ? qualityGlyph('excellent') : qualityGlyph(r.q ?? 'good');
       const san = `<b class="san">${esc(localizeSan(tried?.san ?? '', this.s.lang))}</b>`;
       head = ok ? `Bravo ! ${san} : ${info.label.toLowerCase()}` : tried === orig ? `C'est le coup de la partie` : `${san} : ${info.label.toLowerCase()}`;
       body = ok
@@ -1517,8 +1521,9 @@ export class App {
     el.classList.toggle('in', this.coachShownFor !== -2 - r.state.length);
     this.coachShownFor = -2 - r.state.length;
     el.innerHTML = `
-      <div class="coach-head"><span class="coach-badge" aria-hidden="true">${symbol}</span>
-        <div class="coach-title">${head}</div></div>
+      <div class="coach-head">${coachAvatar(this.s.coachId, 40)}
+        <div class="coach-main"><div class="coach-who">${coachLabel(this.s.coachId)}</div>
+        <div class="coach-title"><span class="qbadge" aria-hidden="true">${symbol}</span> ${head}</div></div></div>
       ${body}
       <div class="coach-actions">${actions}</div>`;
     el.hidden = false;
@@ -2109,13 +2114,14 @@ export class App {
       if (m) shapes.push({ orig: m.from as CgKey, dest: m.to as CgKey, brush: 'alt' });
     }
     if (last && q) {
-      const { color, symbol } = QUALITY_INFO[q];
+      const { color, symbol, icon } = QUALITY_INFO[q];
+      const mark = icon
+        ? `<g transform="translate(72 8) scale(0.84)" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" color="#fff">${QUALITY_ICONS[icon]}</g>`
+        : `<text x="82" y="${symbol.length > 1 ? 24 : 25}" font-size="${symbol.length > 1 ? 17 : 20}" font-weight="800" text-anchor="middle" fill="#fff" font-family="Satoshi,system-ui,sans-serif">${symbol}</text>`;
       shapes.push({
         orig: last.to as CgKey,
         customSvg: {
-          html: `<g><circle cx="82" cy="18" r="16" fill="${color}" stroke="#fff" stroke-width="3"/><text x="82" y="${
-            symbol.length > 1 ? 24 : 25
-          }" font-size="${symbol.length > 1 ? 17 : 20}" font-weight="800" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif">${symbol}</text></g>`,
+          html: `<g class="q-mark"><circle cx="82" cy="18" r="16" fill="${color}" stroke="#fff" stroke-width="3"/>${mark}</g>`,
         },
       });
     }
@@ -2323,6 +2329,12 @@ export class App {
             ['true', 'Oui'],
             ['false', 'Non'],
           ])}</div>
+          <div class="row wrap"><span class="lbl">Coach</span>${seg(
+            'coach-id',
+            s.coachId,
+            (Object.keys(COACHES) as CoachId[]).map(id => [id, COACHES[id].name]),
+          )}</div>
+          <p class="muted small">${coachLabel(s.coachId)} : ${COACHES[s.coachId].style.toLowerCase()}. Les visages arrivent bientôt.</p>
           <div class="row"><span class="lbl">Barème des coups</span>${seg('scale', s.scale, [
             ['chesscom', 'Chess.com'],
             ['lichess', 'Lichess'],
@@ -2668,6 +2680,13 @@ export class App {
         s.reviewSpeed = v as Settings['reviewSpeed'];
         this.save();
         this.markSeg(el);
+        break;
+      case 'coach-id':
+        e.preventDefault();
+        s.coachId = v as CoachId;
+        this.save();
+        this.markSeg(el);
+        this.renderCoach();
         break;
       case 'coach':
         e.preventDefault();

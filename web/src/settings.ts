@@ -1,3 +1,4 @@
+import type { CoachId } from './ui/coaches';
 import type { Lang } from './chess/notation';
 import type { Preference } from './engine/loader';
 import type { BoardTheme, PieceSet } from './ui/themes';
@@ -35,6 +36,8 @@ export interface Settings {
   cloudEval: boolean;
   /** Explication des coups (coach). */
   coach: boolean;
+  /** Coach choisi. */
+  coachId: CoachId;
   chesscomUser: string;
   lichessUser: string;
   gamesSource: 'chesscom' | 'lichess' | 'text';
@@ -58,7 +61,7 @@ export const DEFAULTS: Settings = {
   skill: 8,
   elo: 1600,
   playSeconds: 1,
-  boardTheme: 'wood',
+  boardTheme: 'sky',
   pieceSet: 'cburnett',
   sounds: true,
   arrowLabels: true,
@@ -67,10 +70,11 @@ export const DEFAULTS: Settings = {
   serverUrl: import.meta.env?.VITE_ANALYSIS_SERVER ?? '',
   cloudEval: true,
   coach: true,
+  coachId: 'charlotte',
   chesscomUser: '',
   lichessUser: '',
   gamesSource: 'chesscom',
-  v: 3,
+  v: 4,
 };
 
 /** Hash par défaut : 128 Mo, ou 64 Mo sur un appareil à moins de 4 Go de mémoire. */
@@ -96,6 +100,11 @@ export function loadSettings(): Settings {
       if ((s.v ?? 0) < 3) {
         if (s.reviewSpeed === 'fast') s.reviewSpeed = 'precise';
         s.v = 3;
+      }
+      // v3 → v4 : nouvelle charte Chessknova, échiquier « Ciel » par défaut.
+      if ((s.v ?? 0) < 4) {
+        if (s.boardTheme === 'wood') s.boardTheme = 'sky';
+        s.v = 4;
       }
       return s;
     }

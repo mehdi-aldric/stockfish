@@ -1,4 +1,4 @@
-# Design System — Revanche (nom provisoire)
+# Design System — Chessknova
 
 ## Product Context
 - **Quoi** : app d'analyse de parties d'échecs en français. Import Chess.com / Lichess, bilan (précision, Elo estimé), coachs qui expliquent chaque coup, exercices tirés de ses propres fautes.
