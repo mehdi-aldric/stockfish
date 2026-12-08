@@ -19,17 +19,24 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Chessknova · Analyse d'échecs</title>
   </head>
-  <body data-mode="analysis">
+  <body data-mode="analysis" data-view="home" data-screen="page">
     <div id="app">
       <header class="topbar">
-        <nav class="tabs" role="tablist" aria-label="Mode">
-          <button role="tab" data-action="mode" data-mode="analysis">Analyse</button>
-          <button role="tab" data-action="mode" data-mode="setup">Placer</button>
-          <button role="tab" data-action="mode" data-mode="play">Jouer</button>
-        </nav>
+        <button class="brand" data-action="view" data-view="home" aria-label="Accueil">
+          <svg class="brand-mark" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="130" fill="#0e2a47"/><path d="M256 92C270 200 312 242 420 256 312 270 270 312 256 420 242 312 200 270 92 256 200 242 242 200 256 92Z" fill="#45b1f5"/><path d="M256 168C263 226 286 249 344 256 286 263 263 286 256 344 249 286 226 263 168 256 226 249 249 226 256 168Z" fill="#eef6fd"/><circle cx="372" cy="140" r="26" fill="#ffb547"/></svg>
+          <span class="brand-name" id="screen-title">Chessknova</span>
+        </button>
+        <button class="back-btn" data-action="rev-summary" id="back-btn" aria-label="Retour au bilan"></button>
+        <span class="topbar-gap"></span>
         <button class="icon-btn" data-action="games" aria-label="Importer une partie" id="games-btn"></button>
-        <button class="icon-btn" data-action="settings" aria-label="Réglages" id="settings-btn"></button>
+        <button class="icon-btn profile-btn" data-action="settings" aria-label="Profil et réglages" id="settings-btn"></button>
       </header>
+      <nav class="tabs mode-tabs" role="tablist" aria-label="Outil">
+        <button role="tab" data-action="mode" data-mode="analysis">Analyser</button>
+        <button role="tab" data-action="mode" data-mode="setup">Placer</button>
+        <button role="tab" data-action="mode" data-mode="play">Jouer</button>
+      </nav>
+      <section class="page" id="page" aria-live="polite"></section>
       <main class="board-area">
         <div class="evalbar" id="evalbar" aria-hidden="true">
           <div class="evalbar-white"></div>
@@ -43,6 +50,12 @@
       </main>
       <section class="panel" id="panel"></section>
       <nav class="toolbar" id="toolbar" aria-label="Outils"></nav>
+      <nav class="tabbar" id="tabbar" aria-label="Navigation principale">
+        <button data-action="view" data-view="home"><span class="tb-ic" data-icon="home"></span><span>Accueil</span></button>
+        <button data-action="view" data-view="review"><span class="tb-ic" data-icon="star"></span><span>Revue</span></button>
+        <button data-action="view" data-view="analysis"><span class="tb-ic" data-icon="board"></span><span>Analyse</span></button>
+        <button data-action="view" data-view="train"><span class="tb-ic" data-icon="target"></span><span>Entraînement</span></button>
+      </nav>
     </div>
     <dialog id="settings-dialog"></dialog>
     <dialog id="io-dialog"></dialog>

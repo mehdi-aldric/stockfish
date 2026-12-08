@@ -49,6 +49,26 @@ import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
 import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardStyle, pieceUrl } from './ui/themes';
 
 type Mode = 'analysis' | 'setup' | 'play';
+/** Onglets de l'app : une question par écran (voir docs/DESIGN.md). */
+type View = 'home' | 'review' | 'analysis' | 'train';
+const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Revue', analysis: 'Analyse', train: 'Entraînement' };
+/** Partie récente (accueil) : de quoi la rouvrir et afficher son résultat. */
+interface RecentGame {
+  id: string;
+  white: string;
+  black: string;
+  result: string;
+  date: string;
+  side: Color | null;
+  pgn: string;
+  acc: [number | null, number | null] | null;
+  at: number;
+}
+const gameId = (g: Game) => {
+  const h = g.headers;
+  const line = g.line();
+  return [h.White, h.Black, h.Date, h.Result, line.length, line.at(-1)?.san].join('|');
+};
 type Tool = 'hand' | 'eraser' | Piece;
 
 interface Line {
@@ -122,6 +142,10 @@ export class App {
   private s: Settings = loadSettings();
   private device: DeviceInfo = detectDevice();
   private mode: Mode = 'analysis';
+  private view: View = 'home';
+  private revStep: 'summary' | 'moves' = 'summary';
+  private showEngine = false;
+  private recent: RecentGame[] = loadJSON<RecentGame[]>('recent') ?? [];
   private game: Game;
   private orientation: Color = 'white';
   private cg!: CgApi;
@@ -224,7 +248,9 @@ export class App {
   }
 
   start(): void {
-    $('#settings-btn').innerHTML = icons.settings;
+    $('#settings-btn').innerHTML = icons.user;
+    $('#back-btn').innerHTML = `${icons.back}<span>Bilan</span>`;
+    for (const el of document.querySelectorAll<HTMLElement>('.tb-ic')) el.innerHTML = icons[el.dataset.icon as keyof typeof icons];
     $('#games-btn').innerHTML = icons.download;
     void loadOpenings().then(b => (this.book = b));
     applyBoardStyle(this.s.boardTheme, this.s.pieceSet);
@@ -234,7 +260,197 @@ export class App {
     $('#evalbar').classList.toggle('flipped', this.orientation === 'black');
     this.bindGlobal();
     this.setMode('analysis');
+    this.setView('home');
     void this.loadEngine(this.s.enginePref!);
+  }
+
+  // ───────────────────────── Onglets ─────────────────────────
+
+  /** L'échiquier est-il à l'écran ? (sinon le moteur principal se repose) */
+  private boardVisible(): boolean {
+    return this.view === 'analysis' || (this.view === 'review' && this.revStep === 'moves');
+  }
+
+  private setView(view: View, step?: 'summary' | 'moves'): void {
+    const wasBoard = this.boardVisible();
+    if (this.retry && view !== 'review') this.coachAction('retry-cancel');
+    this.view = view;
+    if (step) this.revStep = step;
+    const hasGame = this.game.line().length >= 2;
+    if (view === 'review') {
+      if (this.mode !== 'analysis') this.setMode('analysis');
+      if (!hasGame) this.revStep = 'summary';
+      else if (this.summaryFor !== this.game) this.openSummary();
+    }
+    if (view !== 'review' || this.revStep === 'summary') this.preview = null;
+    const screen = view === 'home' || view === 'train' || (view === 'review' && !hasGame) ? 'page' : view === 'review' && this.revStep === 'summary' ? 'summary' : 'board';
+    const b = document.body;
+    b.dataset.view = view;
+    b.dataset.screen = screen;
+    b.classList.toggle('show-engine', this.showEngine);
+    for (const t of document.querySelectorAll<HTMLElement>('#tabbar button'))
+      t.toggleAttribute('aria-current', t.dataset.view === view);
+    $('#screen-title').textContent = VIEW_TITLE[view];
+    this.renderPage();
+    this.renderControls();
+    this.renderSummary();
+    this.renderCoach();
+    this.renderGraph();
+    window.scrollTo({ top: 0 });
+    if (this.boardVisible())
+      requestAnimationFrame(() => {
+        this.cg.redrawAll();
+        this.updateArrows();
+      });
+    if (this.boardVisible() !== wasBoard) this.analyse();
+  }
+
+  private renderPage(): void {
+    const el = $('#page');
+    if (document.body.dataset.screen !== 'page') {
+      el.innerHTML = '';
+      return;
+    }
+    el.innerHTML = this.view === 'train' ? this.trainHtml() : this.view === 'review' ? this.reviewEmptyHtml() : this.homeHtml();
+  }
+
+  private coachBubble(text: string): string {
+    const id = this.s.coachId;
+    return `<div class="bubble">${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small><p>${text}</p></div></div>`;
+  }
+
+  private homeHtml(): string {
+    const g = this.game;
+    const h = g.headers;
+    const cur = g.line().length >= 2 ? this.recent.find(r => r.id === gameId(g)) : undefined;
+    const name = (n?: string, d = '?') => esc(n && n !== '?' ? n : d);
+    const accTxt = (a: number | null | undefined) => (a == null ? '–' : a.toFixed(1).replace('.', ','));
+    const last =
+      g.line().length >= 2
+        ? `<div class="sect">Ta dernière partie</div>
+          <button class="card hero-game" data-action="view" data-view="review">
+            <span class="hg-players"><span><i class="dot w"></i>${name(h.White, 'Blancs')}</span><span><i class="dot b"></i>${name(h.Black, 'Noirs')}</span></span>
+            <span class="hg-res">${esc(h.Result && h.Result !== '*' ? h.Result.replace('1/2-1/2', '½-½') : '–')}</span>
+            ${cur?.acc ? `<span class="hg-acc"><b>${accTxt(cur.acc[0])}</b><b>${accTxt(cur.acc[1])}</b><small>précision</small></span>` : ''}
+            <span class="hg-go">Voir la revue ${icons.chevron}</span>
+          </button>`
+        : '';
+    const others = this.recent.filter(r => !cur || r.id !== cur.id).slice(0, 8);
+    const resOf = (r: RecentGame) => {
+      if (!r.side || !/^(1-0|0-1|1\/2)/.test(r.result)) return { c: 'n', t: '•' };
+      if (r.result.startsWith('1/2')) return { c: 'd', t: 'N' };
+      const won = (r.result === '1-0') === (r.side === 'white');
+      return won ? { c: 'w', t: 'V' } : { c: 'l', t: 'D' };
+    };
+    const list = others.length
+      ? `<div class="sect">Parties récentes</div>
+        <div class="card list">${others
+          .map((r, i) => {
+            const res = resOf(r);
+            const opp = r.side === 'white' ? r.black : r.side === 'black' ? r.white : `${r.white} – ${r.black}`;
+            const myAcc = r.acc ? (r.side === 'black' ? r.acc[1] : r.acc[0]) : null;
+            return `<button class="li" data-action="recent-open" data-i="${this.recent.indexOf(r)}" style="--i:${i}">
+              <span class="res ${res.c}">${res.t}</span>
+              <span class="li-main"><b>${esc(opp)}</b><small>${esc(r.date || shortDate(r.at))}</small></span>
+              <span class="li-acc">${myAcc == null ? '' : accTxt(myAcc)}</span>${icons.chevron}</button>`;
+          })
+          .join('')}</div>`
+      : '';
+    return `
+      <div class="hero">
+        <h1>Revois tes parties<br/>avec un coach.</h1>
+        ${this.coachBubble(g.line().length >= 2 ? 'Content de te revoir ! On reprend ta dernière partie, ou on en importe une autre ?' : 'Importe ta dernière partie : je te montre ce qui a marché, ce qui a coincé, et comment faire mieux.')}
+        <div class="hero-actions">
+          <button class="btn primary" data-action="games">${icons.download}<span>Importer</span></button>
+          <button class="btn" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
+        </div>
+      </div>
+      ${last}
+      ${list}
+      <div class="sect">Raccourcis</div>
+      <div class="tiles">
+        <button class="tile" data-action="go-play">${icons.play}<b>Jouer contre l'ordi</b><small>Stockfish à ton niveau</small></button>
+        <button class="tile" data-action="go-setup">${icons.start}<b>Placer les pièces</b><small>Une position précise</small></button>
+        <button class="tile" data-action="view" data-view="analysis">${icons.board}<b>Analyse libre</b><small>Le moteur en direct</small></button>
+        <button class="tile" data-action="view" data-view="train">${icons.target}<b>S'entraîner</b><small>Tes moments clés</small></button>
+      </div>`;
+  }
+
+  private trainHtml(): string {
+    const reviewed = this.game.line().length >= 2 && !!this.reviewMoves();
+    const n = reviewed ? this.keyMoments().length : 0;
+    const h = this.game.headers;
+    const opp = this.mySide === 'white' ? h.Black : this.mySide === 'black' ? h.White : '';
+    const soon = (title: string, sub: string, icon: string) =>
+      `<div class="tile soon">${icon}<b>${title}</b><small>${sub}</small><span class="badge">Bientôt</span></div>`;
+    return `
+      <div class="hero">
+        <h1>Progresse avec<br/>tes propres parties.</h1>
+      </div>
+      <div class="card train-main">
+        <div class="tm-k">Moments clés</div>
+        ${
+          n
+            ? `<div class="tm-t">${n} moment${n > 1 ? 's' : ''} à rejouer</div>
+               <div class="tm-m">Ta partie${opp && opp !== '?' ? ` contre ${esc(opp)}` : ''} · retrouve le bon coup</div>
+               <button class="btn primary" data-action="coach-first">${icons.play}<span>Commencer</span></button>`
+            : `<div class="tm-t">Rien à rejouer pour l'instant</div>
+               <div class="tm-m">Analyse une partie : ses fautes deviennent des exercices.</div>
+               <button class="btn primary" data-action="games">${icons.download}<span>Importer une partie</span></button>`
+        }
+      </div>
+      <div class="sect">Jouer</div>
+      <div class="tiles">
+        <button class="tile" data-action="go-play">${icons.play}<b>Contre l'ordi</b><small>Choisis le niveau</small></button>
+        <button class="tile" data-action="go-setup">${icons.start}<b>Depuis une position</b><small>Place les pièces</small></button>
+      </div>
+      <div class="sect">Arrive bientôt</div>
+      <div class="tiles">
+        ${soon('Défi du jour', 'Un problème par jour', icons.star)}
+        ${soon('Série', 'Jours d’affilée', icons.bolt)}
+        ${soon('Mes fautes', 'Toutes tes parties en exercices', icons.target)}
+      </div>`;
+  }
+
+  private reviewEmptyHtml(): string {
+    return `
+      <div class="hero">
+        <h1>Comment<br/>j'ai joué ?</h1>
+        ${this.coachBubble('Choisis une partie : je calcule ta précision, ton Elo estimé, et je te montre les moments clés.')}
+        <div class="hero-actions">
+          <button class="btn primary" data-action="games">${icons.download}<span>Importer</span></button>
+          <button class="btn" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
+        </div>
+      </div>`;
+  }
+
+  /** Mémorise la partie ouverte pour l'accueil (20 dernières). */
+  private rememberGame(g: Game, side: Color | null): void {
+    if (g.line().length < 2) return;
+    const h = g.headers;
+    const id = gameId(g);
+    const old = this.recent.find(r => r.id === id);
+    const named = (n: string | undefined, d: string) => (n && n !== '?' ? n : d);
+    const entry: RecentGame = {
+      id,
+      white: named(h.White, 'Blancs'),
+      black: named(h.Black, 'Noirs'),
+      result: h.Result ?? '*',
+      date: h.Date && /^\d{4}\.\d\d\.\d\d$/.test(h.Date) ? shortDate(new Date(h.Date.replace(/\./g, '-')).getTime()) : '',
+      side,
+      pgn: g.pgn(),
+      acc: old?.acc ?? null,
+      at: Date.now(),
+    };
+    this.recent = [entry, ...this.recent.filter(r => r.id !== id)].slice(0, 20);
+    saveJSON('recent', this.recent);
+  }
+
+  private rememberAccuracy(w: number | null, b: number | null): void {
+    const r = this.recent.find(x => x.id === gameId(this.game));
+    if (!r || (r.acc && r.acc[0] === w && r.acc[1] === b)) return;
+    r.acc = [w, b];
+    saveJSON('recent', this.recent);
   }
 
   // ───────────────────────── Échiquier ─────────────────────────
@@ -592,9 +808,13 @@ export class App {
     const pv = this.preview;
     const canBack = pv ? true : g.canBack();
     const canFwd = pv ? pv.idx < pv.uci.length - 1 : g.canForward();
+    const revTools = `
+        <button class="icon-btn" data-action="rev-summary" aria-label="Bilan">${icons.list}</button>
+        <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
+        <button class="icon-btn" data-action="engine-toggle" aria-label="Lignes du moteur" aria-pressed="${this.showEngine}">${icons.engine}</button>`;
     // Outils à gauche, navigation à droite (sous le pouce) : précédent / suivant en gros.
     c.innerHTML = `
-      <div class="tb-tools">
+      <div class="tb-tools">${this.view === 'review' ? revTools : `
         <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
         ${
           this.mode === 'analysis'
@@ -602,7 +822,7 @@ export class App {
             : ''
         }
         <button class="icon-btn" data-action="io" aria-label="FEN / PGN">${icons.share}</button>
-        <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>
+        <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>`}
       </div>
       <div class="tb-nav">
         <button class="icon-btn tb-end" data-action="first" aria-label="Début" ${canBack ? '' : 'disabled'}>${icons.first}</button>
@@ -799,7 +1019,11 @@ export class App {
     }
     this.reviewed.clear();
     const todo = this.reviewTodo();
-    if (!todo.length) return this.toast('Toute la partie est déjà analysée ✓');
+    if (!todo.length) {
+      // Sur l'écran bilan, le résultat s'affiche directement : pas besoin de le dire.
+      if (this.view !== 'review') this.toast('Toute la partie est déjà analysée ✓');
+      return;
+    }
     const review = {
       done: 0,
       total: todo.length,
@@ -1100,13 +1324,18 @@ export class App {
     const asked = this.summaryFor === this.game;
     const moves = asked && !this.review ? this.reviewMoves() : null;
     if (!moves) {
-      const label = asked && this.review ? `Bilan : analyse en cours… ${this.review.done}/${this.review.total}` : 'Bilan de la partie';
       el.classList.remove('card');
-      el.innerHTML = `<button class="btn wide" data-action="summary-open" ${asked && this.review ? 'disabled' : ''}>${icons.bolt}<span>${label}</span></button>`;
+      if (asked && this.review) {
+        const pct = this.review.total ? Math.round((100 * this.review.done) / this.review.total) : 0;
+        el.innerHTML = `${this.coachBubble('Je regarde ta partie coup par coup… Encore quelques secondes.')}
+          <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+          <p class="muted small center">Analyse : ${this.review.done} / ${this.review.total} positions</p>`;
+      } else el.innerHTML = `<button class="btn primary wide" data-action="summary-open">${icons.bolt}<span>Analyser la partie</span></button>`;
       return;
     }
     const rated = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
     const sum = summarize(moves, { white: rated(this.game.headers.WhiteElo), black: rated(this.game.headers.BlackElo) });
+    this.rememberAccuracy(sum.white.accuracy, sum.black.accuracy);
     const h = this.game.headers;
     const name = (n: string | undefined, d: string) => esc(n && n !== '?' ? n : d);
     const acc = (a: number | null) => (a === null ? '–' : a.toFixed(1).replace('.', ','));
@@ -1114,32 +1343,62 @@ export class App {
       const n = sum[c].counts[q];
       return `<button class="sum-n" data-action="jump-q" data-q="${q}" data-c="${c}" ${n ? '' : 'disabled'}>${n}</button>`;
     };
-    el.innerHTML = `
-      <div class="sum-grid">
-        <span class="sum-title">Bilan</span>
-        <span class="sum-side"><i class="dot w"></i>${name(h.White, 'Blancs')}</span>
-        <span class="sum-side"><i class="dot b"></i>${name(h.Black, 'Noirs')}</span>
-        <span class="sum-lbl">Précision</span>
-        <b class="sum-acc">${acc(sum.white.accuracy)}</b>
-        <b class="sum-acc">${acc(sum.black.accuracy)}</b>
-        <span class="sum-lbl">Elo estimé</span>
-        <b class="sum-elo">${sum.white.elo ?? '–'}</b>
-        <b class="sum-elo">${sum.black.elo ?? '–'}</b>
-        <span class="sum-lbl sum-sub">Perte moy. (cp)</span>
-        <span class="sum-cp">${sum.white.acpl ?? '–'}</span>
-        <span class="sum-cp">${sum.black.acpl ?? '–'}</span>
-        ${Q_ORDER.map(
-          q => `<span class="sum-lbl"><span class="qbadge" style="--qc:${QUALITY_INFO[q].color}">${qualityGlyph(q)}</span> ${QUALITY_INFO[q].label}</span>
-            ${cell(q, 'white')}${cell(q, 'black')}`,
-        ).join('')}
-      </div>
-      <p class="muted small">Touchez un nombre pour aller au coup suivant de ce type.</p>
-      ${this.s.coach && this.keyMoments().length ? `<button class="btn primary wide sum-coach" data-action="coach-first">Revoir les ${this.keyMoments().length} moments clés ›</button>` : ''}
-      <div class="sum-actions">
-        <button class="btn" data-action="summary-redo">Relancer l'analyse</button>
-        <button class="btn" data-action="summary-close">Masquer le bilan</button>
+    const accCard = (c: 'white' | 'black') => {
+      const me = this.mySide === c;
+      return `<div class="acc-card ${me ? 'me' : ''}">
+        <span class="acc-who"><i class="dot ${c === 'white' ? 'w' : 'b'}"></i>${me ? 'Toi · ' : ''}${name(c === 'white' ? h.White : h.Black, c === 'white' ? 'Blancs' : 'Noirs')}</span>
+        <b class="sum-acc">${acc(sum[c].accuracy)}</b>
+        <span class="acc-elo">Elo estimé <b>${sum[c].elo ?? '–'}</b></span>
       </div>`;
-    el.classList.add('card');
+    };
+    const n = this.s.coach ? this.keyMoments().length : 0;
+    el.innerHTML = `
+      ${this.coachBubble(this.summaryText(moves))}
+      <div class="acc-row">${accCard('white')}${accCard('black')}</div>
+      ${
+        this.mySide
+          ? ''
+          : `<div class="side-pick"><button class="btn" data-action="my-side" data-v="white"><i class="dot w"></i>J'avais les Blancs</button><button class="btn" data-action="my-side" data-v="black"><i class="dot b"></i>J'avais les Noirs</button></div>`
+      }
+      ${n ? `<button class="btn primary wide sum-coach" data-action="coach-first">${icons.play}<span>Revoir les ${n} moments clés</span></button>` : ''}
+      <button class="btn wide" data-action="rev-moves">${icons.list}<span>Coup par coup</span></button>
+      <div class="card sum-card">
+        <div class="sum-grid">
+          <span class="sum-title">Détail des coups</span>
+          <span class="sum-side"><i class="dot w"></i></span>
+          <span class="sum-side"><i class="dot b"></i></span>
+          ${Q_ORDER.map(
+            q => `<span class="sum-lbl"><span class="qbadge" style="--qc:${QUALITY_INFO[q].color}">${qualityGlyph(q)}</span> ${QUALITY_INFO[q].label}</span>
+              ${cell(q, 'white')}${cell(q, 'black')}`,
+          ).join('')}
+          <span class="sum-lbl sum-sub">Perte moyenne (centipions)</span>
+          <span class="sum-cp">${sum.white.acpl ?? '–'}</span>
+          <span class="sum-cp">${sum.black.acpl ?? '–'}</span>
+        </div>
+        <p class="muted small">Touche un nombre pour voir ces coups.</p>
+      </div>
+      <button class="btn ghost wide" data-action="summary-redo">Relancer l'analyse</button>`;
+  }
+
+  /** Phrase d'ouverture du coach sur le bilan. */
+  private summaryText(moves: Array<ReviewMove & { node: MoveNode }>): string {
+    const serious = new Set<Quality>(['mistake', 'miss', 'blunder']);
+    const side = this.mySide;
+    const of = (c: Color) => moves.filter(m => m.mover === c);
+    const faults = (c: Color) => of(c).filter(m => m.quality && serious.has(m.quality));
+    const moveNo = (m: { node: MoveNode }) => Math.ceil(m.node.ply / 2);
+    if (!side) {
+      const w = faults('white').length;
+      const b = faults('black').length;
+      const f = (k: number) => (k ? `${k} faute${k > 1 ? 's' : ''}` : 'aucune faute');
+      return `Côté Blancs, ${f(w)} ; côté Noirs, ${f(b)}. Tu jouais quel camp ? Je ferai un bilan rien que pour toi.`;
+    }
+    const mine = faults(side);
+    const brill = of(side).filter(m => m.quality === 'brilliant' || m.quality === 'great').length;
+    const plus = brill ? ` Et ${brill} coup${brill > 1 ? 's' : ''} remarquable${brill > 1 ? 's' : ''} !` : '';
+    if (!mine.length) return `Très propre : aucune vraie faute de ta part.${plus}`;
+    if (mine.length === 1) return `Belle partie dans l'ensemble. Une seule vraie faute, au <b>${moveNo(mine[0])}<sup>e</sup> coup</b>. On la regarde ?${plus}`;
+    return `${mine.length} fautes à revoir, la première au <b>${moveNo(mine[0])}<sup>e</sup> coup</b>. On les reprend une par une ?${plus}`;
   }
 
   /** Va au prochain coup d'une qualité donnée pour un camp (en boucle). */
@@ -1275,7 +1534,12 @@ export class App {
     if (this.mode !== 'analysis') this.setMode('analysis');
     this.thinking = false;
     this.afterPositionChange();
-    if (game.line().length >= 2) void this.startReview();
+    this.rememberGame(game, color);
+    if (game.line().length >= 2) {
+      this.summaryFor = game;
+      void this.startReview();
+      this.setView('review', 'summary');
+    } else this.setView('analysis');
   }
 
   private loadImportedText(): void {
@@ -1904,7 +2168,7 @@ export class App {
     this.linesFen = this.game.fen;
     this.queueRender();
     if (!engine) return;
-    if (this.mode === 'setup' || document.hidden) return engine.stop();
+    if (this.mode === 'setup' || document.hidden || !this.boardVisible()) return engine.stop();
     if (this.review) {
       // L'analyse de la partie occupe le processeur : le moteur principal se repose.
       if (!this.review.pool?.borrowed) engine.stop();
@@ -2089,6 +2353,8 @@ export class App {
   }
 
   private updateArrows(): void {
+    // Échiquier caché (accueil, bilan) : chessground n'a pas de taille, on ne dessine rien.
+    if (!this.boardVisible()) return this.cg.setAutoShapes([]);
     if (!this.cg) return;
     const shapes: DrawShape[] = [];
     if (this.preview) return;
@@ -2624,6 +2890,61 @@ export class App {
       case 'mode':
         if (el.dataset.mode !== this.mode) this.setMode(el.dataset.mode as Mode);
         break;
+      case 'view': {
+        const v = el.dataset.view as View;
+        if (v === 'review' && this.view === 'review' && this.revStep === 'moves') this.setView('review', 'summary');
+        else if (v !== this.view || v === 'review') this.setView(v, v === 'review' ? 'summary' : undefined);
+        break;
+      }
+      case 'my-side': {
+        this.mySide = v as Color;
+        const r = this.recent.find(x => x.id === gameId(this.game));
+        if (r) {
+          r.side = this.mySide;
+          saveJSON('recent', this.recent);
+        }
+        if (this.orientation !== this.mySide) this.flip();
+        this.renderSummary();
+        this.renderCoach();
+        break;
+      }
+      case 'rev-summary':
+        this.setView('review', 'summary');
+        break;
+      case 'rev-moves':
+        this.setView('review', 'moves');
+        break;
+      case 'engine-toggle':
+        this.showEngine = !this.showEngine;
+        document.body.classList.toggle('show-engine', this.showEngine);
+        this.renderControls();
+        break;
+      case 'go-play':
+        this.setView('analysis');
+        if (this.mode !== 'play') this.setMode('play');
+        break;
+      case 'go-setup':
+        this.setView('analysis');
+        if (this.mode !== 'setup') this.setMode('setup');
+        break;
+      case 'games-paste':
+        if (this.s.gamesSource !== 'text') {
+          this.s.gamesSource = 'text';
+          this.save();
+        }
+        this.openGames();
+        requestAnimationFrame(() => $<HTMLTextAreaElement>('#games-text')?.focus());
+        break;
+      case 'recent-open': {
+        const r = this.recent[Number(el.dataset.i)];
+        if (!r) break;
+        try {
+          this.openImported(Game.fromPgn(r.pgn), r.side);
+        } catch (err) {
+          this.toast(`Partie illisible : ${(err as Error).message}`);
+        }
+        break;
+      }
       case 'settings':
         this.openSettings();
         break;
@@ -2678,6 +2999,7 @@ export class App {
         this.renderSummary();
         break;
       case 'jump-q':
+        if (this.view === 'review') this.setView('review', 'moves');
         this.jumpToQuality(el.dataset.q as Quality, el.dataset.c as 'white' | 'black');
         break;
       case 'review-speed':
@@ -2761,6 +3083,7 @@ export class App {
       }
       case 'graph':
         this.onGraphTap(e as MouseEvent, el);
+        if (this.view === 'review' && this.revStep === 'summary') this.setView('review', 'moves');
         break;
       case 'review':
         void this.startReview();
@@ -2831,6 +3154,7 @@ export class App {
         break;
       }
       case 'coach-first':
+        if (!(this.view === 'review' && this.revStep === 'moves')) this.setView('review', 'moves');
         this.game.goto(this.game.root.id);
         this.coachAction('coach-next');
         break;
