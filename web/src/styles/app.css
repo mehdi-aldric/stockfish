@@ -4258,3 +4258,34 @@ details.adv > summary small {
   color: var(--muted);
   font: 600 12px var(--font-data);
 }
+
+/* Fiche du thème pendant un exercice */
+.th-info {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 14px 16px;
+}
+.th-info-k {
+  font: 800 11.5px var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.th-info > b {
+  font: 800 17px var(--font-display);
+}
+.th-info p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.th-info .th-look {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+.th-info .th-look b {
+  color: var(--text);
+}

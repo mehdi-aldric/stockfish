@@ -35,6 +35,7 @@ import {
   type ThemeStats,
   recordTheme,
   themePuzzleUrl,
+  themeInfoHtml,
 } from './train/store';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
@@ -514,16 +515,7 @@ export class App {
           <small>${st.today ? 'Fait pour aujourd’hui ✓' : st.count ? 'Un exercice aujourd’hui pour continuer' : 'Un exercice ou un bilan par jour'}</small></div>
         <div class="st-week">${week.map(d => `<span class="${d.on ? 'on' : ''} ${d.key === today ? 'today' : ''}">${d.label}</span>`).join('')}</div>
       </div>
-      ${this.matchSectionHtml()}
       <div class="card train-main">${dailyCard}</div>
-      <div class="sect">Mes fautes</div>
-      ${faults}
-      ${
-        n
-          ? `<div class="sect">Ta dernière partie</div>
-        <button class="tile wide-tile" data-action="coach-first">${icons.target}<b>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''} à rejouer</b><small>Avec ${coachLabel(this.s.coachId)}, dans le bilan</small></button>`
-          : ''
-      }
       <div class="sect" id="themes">Exercices par thème</div>
       <div class="card themes">
         <div class="seg th-level" role="group" aria-label="Difficulté">${(
@@ -541,7 +533,17 @@ export class App {
             <b>${t}</b><small>${this.themeLoading === k ? 'Chargement…' : st ? `${st.ok}/${st.n} réussis` : 'Pas encore essayé'}</small></button>`;
         }).join('')}</div>
         <p class="muted small">Des problèmes tirés de la base de Lichess, différents à chaque fois.</p>
-      </div></div>`;
+      </div>
+      ${this.matchSectionHtml()}
+      <div class="sect">Mes fautes</div>
+      ${faults}
+      ${
+        n
+          ? `<div class="sect">Ta dernière partie</div>
+        <button class="tile wide-tile" data-action="coach-first">${icons.target}<b>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''} à rejouer</b><small>Avec ${coachLabel(this.s.coachId)}, dans le bilan</small></button>`
+          : ''
+      }
+</div>`;
   }
 
   // ───────────────────────── Exercices ─────────────────────────
@@ -679,10 +681,12 @@ export class App {
         : `<button class="btn primary wide" data-action="drill-exit"><span>Terminer</span></button>`
       : `<div class="btn-row"><button class="btn" data-action="drill-hint">${icons.bulb}<span>Indice</span></button>
          <button class="btn" data-action="drill-solution"><span>Solution</span></button></div>`;
+    const info = themeInfoHtml(dr.kind === 'theme' ? [dr.id] : dr.kind === 'daily' ? (this.daily?.themes ?? []) : []);
     return `
       <div class="drill-status ${st}">${st === 'solved' ? (d?.helped ? 'Résolu avec aide' : 'Réussi du premier coup !') : st === 'shown' ? 'Solution' : st === 'wrong' ? 'Pas ce coup-là' : `Trait aux ${turn}`}</div>
       ${this.coachBubble(this.say(key, ctx))}
-      ${actions}`;
+      ${actions}
+      ${info}`;
   }
 
   private onDrill(st: DrillState): void {

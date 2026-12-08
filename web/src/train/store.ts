@@ -196,3 +196,65 @@ export function recordTheme(stats: ThemeStats, theme: string, clean: boolean): T
   const cur = stats[theme] ?? { n: 0, ok: 0 };
   return { ...stats, [theme]: { n: cur.n + 1, ok: cur.ok + (clean ? 1 : 0) } };
 }
+
+/** Explication de chaque thème : ce que c'est, et quoi chercher sur l'échiquier. */
+export const THEME_INFO: Record<string, { name: string; what: string; look: string }> = {
+  mateIn1: {
+    name: 'Mat en 1',
+    what: 'Un seul coup suffit : le roi est en échec, il n’a plus de case libre, et aucune pièce ne peut s’interposer ni prendre l’attaquant.',
+    look: 'Passe en revue tous les échecs possibles, même ceux qui donnent une pièce. Regarde les cases autour du roi : lesquelles sont déjà prises ou contrôlées ?',
+  },
+  mateIn2: {
+    name: 'Mat en 2',
+    what: 'Le mat arrive en deux coups. Le premier (souvent un échec, une prise ou un sacrifice) force la réponse adverse, le second mate.',
+    look: 'Cherche le coup qui ne laisse qu’une seule réponse à l’adversaire. Ensuite, demande-toi ce qui manque pour que le roi soit pris au piège.',
+  },
+  fork: {
+    name: 'Fourchette',
+    what: 'Une seule pièce attaque deux cibles à la fois. L’adversaire ne peut en sauver qu’une, tu gagnes l’autre.',
+    look: 'Les cavaliers et les pions sont les rois de la fourchette. Repère le roi, la dame et les pièces non protégées : une de tes pièces peut-elle les viser en même temps ?',
+  },
+  pin: {
+    name: 'Clouage',
+    what: 'Une pièce adverse ne peut pas bouger sans exposer une pièce plus importante placée derrière elle, sur la même ligne (souvent le roi ou la dame).',
+    look: 'Aligne un fou, une tour ou ta dame sur une pièce adverse qui a son roi ou sa dame derrière. Puis attaque la pièce clouée : elle ne peut plus fuir.',
+  },
+  skewer: {
+    name: 'Enfilade',
+    what: 'L’inverse du clouage : tu attaques d’abord la pièce la plus importante. Elle doit s’écarter, et tu prends celle qui se trouvait derrière.',
+    look: 'Cherche le roi ou la dame alignés avec une autre pièce sur une rangée, une colonne ou une diagonale. Un échec sur cette ligne est souvent le bon coup.',
+  },
+  discoveredAttack: {
+    name: 'Attaque à la découverte',
+    what: 'Une de tes pièces s’écarte et démasque l’attaque d’une pièce placée derrière elle. Tu crées deux menaces en un seul coup.',
+    look: 'Repère tes fous, tours et dame bloqués par une de tes propres pièces. Si la pièce qui bouge attaque aussi quelque chose (ou donne échec), l’adversaire ne peut pas tout parer.',
+  },
+  hangingPiece: {
+    name: 'Pièce en prise',
+    what: 'Une pièce adverse est attaquée et n’est pas assez défendue. Il suffit de la prendre.',
+    look: 'Pour chaque pièce adverse, compte ses attaquants et ses défenseurs. Vérifie quand même que la prise ne tombe pas dans un piège (mat, contre-attaque).',
+  },
+  backRankMate: {
+    name: 'Mat du couloir',
+    what: 'Le roi est enfermé sur sa dernière rangée par ses propres pions. Une tour ou une dame qui arrive sur cette rangée le mate.',
+    look: 'Les pions devant le roi n’ont pas bougé ? La dernière rangée est mal gardée ? Parfois il faut d’abord éloigner ou éliminer la pièce qui la défend.',
+  },
+  sacrifice: {
+    name: 'Sacrifice',
+    what: 'Tu donnes du matériel volontairement pour obtenir plus en échange : un mat, une attaque décisive ou davantage de matériel quelques coups plus tard.',
+    look: 'Ne compte pas seulement la valeur des pièces : regarde ce qui se passe après la prise. Le roi adverse est-il exposé ? Sa réponse est-elle forcée ?',
+  },
+  endgame: {
+    name: 'Finales',
+    what: 'Peu de pièces sur l’échiquier : chaque coup compte. Le roi devient une pièce d’attaque et un pion passé peut décider de la partie.',
+    look: 'Active ton roi, pousse ton pion passé, et pense à l’opposition : quand les rois se font face, celui qui doit jouer est souvent obligé de céder le passage.',
+  },
+};
+
+/** Fiche « Le thème » pour l'exercice (premier thème connu de la liste), ou rien. */
+export function themeInfoHtml(themes: string[]): string {
+  const k = themes.find(t => THEME_INFO[t]);
+  if (!k) return '';
+  const t = THEME_INFO[k];
+  return `<div class="card th-info"><div class="th-info-k">Le thème</div><b>${t.name}</b><p>${t.what}</p><p class="th-look"><b>À chercher :</b> ${t.look}</p></div>`;
+}
