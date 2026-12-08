@@ -5,3 +5,5 @@ public/engine
 .vercel
 .netlify
 public/openings.json
+test-results/
+playwright-report/
