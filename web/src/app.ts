@@ -474,16 +474,16 @@ export class App {
         <button class="h-act ink" data-action="games">${icons.download}<span>Importer une partie</span></button>
         <button class="h-act" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
       </div>
-      ${cards.length ? `<div class="sect">À reprendre</div>
-      <div class="card h-list">${cards.join('')}</div>` : ''}
-      <div class="sect">Affronter les coachs</div>
-      <div class="rings">${rings}</div>
       <div class="h-tiles">
         ${tile('view', icons.board, '#5468ff', 'Analyse libre', 'Le moteur sur n’importe quelle position', 'data-view="analysis"')}
         ${tile('view', icons.target, '#ff7a45', 'Entraînement', st.count ? `Série de ${st.count} jour${st.count > 1 ? 's' : ''}` : 'Défi du jour et tes fautes', 'data-view="train"')}
         ${tile('go-play', icons.play, '#12b5a0', 'Contre l’ordi', 'Stockfish, au niveau que tu veux')}
         ${tile('go-setup', icons.start, '#f2669b', 'Placer les pièces', 'Analyse une position précise')}
       </div>
+      <div class="sect">Affronter les coachs</div>
+      <div class="rings">${rings}</div>
+      ${cards.length ? `<div class="sect">À reprendre</div>
+      <div class="card h-list">${cards.join('')}</div>` : ''}
       ${list}`;
   }
 
