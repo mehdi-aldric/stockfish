@@ -38,5 +38,6 @@ export const icons = {
   engine: svg('<path d="M4 19V5M4 19h16"/><path d="m7 15 4-5 3 3 5-7"/>'),
   paste2: svg('<path d="M9 4h6v3H9z"/><path d="M15 5.5h2a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V7A1.5 1.5 0 0 1 7 5.5h2"/>'),
   chevron: svg('<path d="m9.5 6 6 6-6 6"/>'),
+  volume: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'),
   bolt: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>'),
 };

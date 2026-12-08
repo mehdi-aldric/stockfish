@@ -9,6 +9,24 @@ import { Game, type MoveNode } from './chess/game';
 import { type OpeningBook, findOpening, loadOpenings, positionKey } from './chess/openings';
 import { type PositionEval, type Quality, QUALITY_ICONS, QUALITY_INFO, classifyMove, expectedPoints, qualityGlyph } from './chess/quality';
 import { COACHES, type CoachId, coachAvatar, coachLabel } from './ui/coaches';
+import { type Key as SayKey, type Ctx as SayCtx, say, speak, stopSpeaking } from './ui/coachVoice';
+import { Drill, type DrillState } from './train/drill';
+import {
+  type DailyPuzzle,
+  type Exercise,
+  type FaultQuality,
+  addExercises,
+  dayKey,
+  dueExercises,
+  exerciseId,
+  lastWeek,
+  markActive,
+  parseLichessDaily,
+  progress,
+  recordExercise,
+  streak,
+  themeLabels,
+} from './train/store';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
   type SetupState,
@@ -146,6 +164,22 @@ export class App {
   private revStep: 'summary' | 'moves' = 'summary';
   private showEngine = false;
   private recent: RecentGame[] = loadJSON<RecentGame[]>('recent') ?? [];
+  // Entraînement
+  private exercises: Exercise[] = loadJSON<Exercise[]>('exercises') ?? [];
+  private days: string[] = loadJSON<string[]>('days') ?? [];
+  private daily: DailyPuzzle | null = loadJSON<DailyPuzzle>('daily');
+  private dailyState: 'idle' | 'loading' | 'error' = 'idle';
+  private harvested = new Set<string>();
+  private drill: {
+    kind: 'fault' | 'daily';
+    id: string;
+    d: Drill;
+    title: string;
+    sub: string;
+    queue: string[];
+    done: number;
+    say: SayKey;
+  } | null = null;
   private game: Game;
   private orientation: Color = 'white';
   private cg!: CgApi;
@@ -273,6 +307,12 @@ export class App {
 
   private setView(view: View, step?: 'summary' | 'moves'): void {
     const wasBoard = this.boardVisible();
+    if (this.drill && view !== 'train') {
+      this.drill.d.destroy();
+      this.drill = null;
+      document.body.classList.remove('drilling');
+    }
+    stopSpeaking();
     if (this.retry && view !== 'review') this.coachAction('retry-cancel');
     this.view = view;
     if (step) this.revStep = step;
@@ -311,12 +351,18 @@ export class App {
       el.innerHTML = '';
       return;
     }
+    if (this.view === 'train' && this.drill && $('#drill-board')) return;
     el.innerHTML = this.view === 'train' ? this.trainHtml() : this.view === 'review' ? this.reviewEmptyHtml() : this.homeHtml();
   }
 
-  private coachBubble(text: string): string {
+  private coachBubble(text: string, extraId = ''): string {
     const id = this.s.coachId;
-    return `<div class="bubble">${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small><p>${text}</p></div></div>`;
+    const speaker = 'speechSynthesis' in window ? `<button class="speak" data-action="speak" aria-label="Écouter ${coachLabel(id)}">${icons.volume}</button>` : '';
+    return `<div class="bubble" ${extraId ? `id="${extraId}"` : ''}>${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small>${speaker}<p>${text}</p></div></div>`;
+  }
+
+  private say(k: SayKey, c?: SayCtx): string {
+    return say(this.s.coachId, k, c);
   }
 
   private homeHtml(): string {
@@ -359,7 +405,7 @@ export class App {
     return `
       <div class="hero">
         <h1>Revois tes parties<br/>avec un coach.</h1>
-        ${this.coachBubble(g.line().length >= 2 ? 'Content de te revoir ! On reprend ta dernière partie, ou on en importe une autre ?' : 'Importe ta dernière partie : je te montre ce qui a marché, ce qui a coincé, et comment faire mieux.')}
+        ${this.coachBubble(this.say(g.line().length >= 2 ? 'homeBack' : 'homeNew'))}
         <div class="hero-actions">
           <button class="btn primary" data-action="games">${icons.download}<span>Importer</span></button>
           <button class="btn" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
@@ -372,51 +418,207 @@ export class App {
         <button class="tile" data-action="go-play">${icons.play}<b>Jouer contre l'ordi</b><small>Stockfish à ton niveau</small></button>
         <button class="tile" data-action="go-setup">${icons.start}<b>Placer les pièces</b><small>Une position précise</small></button>
         <button class="tile" data-action="view" data-view="analysis">${icons.board}<b>Analyse libre</b><small>Le moteur en direct</small></button>
-        <button class="tile" data-action="view" data-view="train">${icons.target}<b>S'entraîner</b><small>Tes moments clés</small></button>
+        <button class="tile" data-action="daily-start">${icons.star}<b>Défi du jour</b><small>${this.daily?.date === dayKey(Date.now()) && this.daily.result ? 'Réussi ✓' : 'Un problème par jour'}</small></button>
       </div>`;
   }
 
   private trainHtml(): string {
+    if (this.drill) return this.drillHtml();
+    const now = Date.now();
+    const st = streak(this.days, now);
+    const week = lastWeek(this.days, now);
+    const today = dayKey(now);
+    const daily = this.daily?.date === today ? this.daily : null;
+    if (!daily && this.dailyState === 'idle') void this.loadDaily();
+    const due = dueExercises(this.exercises, now);
+    const pr = progress(this.exercises);
     const reviewed = this.game.line().length >= 2 && !!this.reviewMoves();
     const n = reviewed ? this.keyMoments().length : 0;
-    const h = this.game.headers;
-    const opp = this.mySide === 'white' ? h.Black : this.mySide === 'black' ? h.White : '';
-    const soon = (title: string, sub: string, icon: string) =>
-      `<div class="tile soon">${icon}<b>${title}</b><small>${sub}</small><span class="badge">Bientôt</span></div>`;
+    const qBadge = (q: Quality) => `<span class="qbadge" style="--qc:${QUALITY_INFO[q].color}">${qualityGlyph(q)}</span>`;
+    const dailyCard = daily
+      ? `<div class="tm-k">Défi du jour</div>
+         <div class="tm-t">${daily.result ? 'Réussi ✓' : themeLabels(daily.themes).join(' · ') || 'Trouve le meilleur coup'}</div>
+         <div class="tm-m">${daily.rating ? `Niveau ${daily.rating} · ` : ''}${daily.moves.length > 1 ? `${Math.ceil(daily.moves.length / 2)} coups à trouver` : 'Un coup à trouver'}</div>
+         <button class="btn ${daily.result ? '' : 'primary'}" data-action="daily-start">${icons.play}<span>${daily.result ? 'Le refaire' : 'Commencer'}</span></button>`
+      : `<div class="tm-k">Défi du jour</div>
+         <div class="tm-t">${this.dailyState === 'error' ? 'Hors ligne' : 'Chargement…'}</div>
+         <div class="tm-m">${this.dailyState === 'error' ? 'Le défi vient de Lichess : il faut une connexion.' : 'Un problème tiré de la base de Lichess.'}</div>
+         ${this.dailyState === 'error' ? `<button class="btn" data-action="daily-retry">${icons.restart}<span>Réessayer</span></button>` : ''}`;
+    const faults = this.exercises.length
+      ? `<div class="card faults">
+          <div class="f-head"><b>${pr.mastered} acquis sur ${pr.total}</b><span>${due.length ? `${due.length} à revoir` : 'À jour ✓'}</span></div>
+          <div class="progress"><i style="width:${pr.total ? Math.round((100 * pr.mastered) / pr.total) : 0}%"></i></div>
+          ${due.length ? `<button class="btn primary wide" data-action="faults-start">${icons.play}<span>Revoir ${Math.min(due.length, 10)} faute${due.length > 1 ? 's' : ''}</span></button>` : `<p class="muted">${this.say('trainDone')}</p>`}
+          <div class="f-list">${(due.length ? due : this.exercises)
+            .slice(0, 3)
+            .map(
+              e => `<div class="f-li">${qBadge(e.quality)}<span class="f-txt"><span><b class="san">${esc(e.played)}</b> au coup ${e.moveNo}</span><small>${e.opp ? `contre ${esc(e.opp)}` : 'ta partie'}${e.box >= 3 ? ' · acquis ✓' : ''}</small></span></div>`,
+            )
+            .join('')}</div>
+        </div>`
+      : `<div class="card faults"><p class="muted">${this.say('trainEmpty')}</p></div>`;
     return `
-      <div class="hero">
-        <h1>Progresse avec<br/>tes propres parties.</h1>
+      <div class="streak card">
+        <div class="st-n">${icons.bolt}<b>${st.count}</b></div>
+        <div class="st-txt"><b>${st.count ? `${st.count} jour${st.count > 1 ? 's' : ''} de suite` : 'Lance ta série'}</b>
+          <small>${st.today ? 'Fait pour aujourd’hui ✓' : st.count ? 'Un exercice aujourd’hui pour continuer' : 'Un exercice ou une revue par jour'}</small></div>
+        <div class="st-week">${week.map(d => `<span class="${d.on ? 'on' : ''} ${d.key === today ? 'today' : ''}">${d.label}</span>`).join('')}</div>
       </div>
-      <div class="card train-main">
-        <div class="tm-k">Moments clés</div>
-        ${
-          n
-            ? `<div class="tm-t">${n} moment${n > 1 ? 's' : ''} à rejouer</div>
-               <div class="tm-m">Ta partie${opp && opp !== '?' ? ` contre ${esc(opp)}` : ''} · retrouve le bon coup</div>
-               <button class="btn primary" data-action="coach-first">${icons.play}<span>Commencer</span></button>`
-            : `<div class="tm-t">Rien à rejouer pour l'instant</div>
-               <div class="tm-m">Analyse une partie : ses fautes deviennent des exercices.</div>
-               <button class="btn primary" data-action="games">${icons.download}<span>Importer une partie</span></button>`
-        }
-      </div>
+      <div class="card train-main">${dailyCard}</div>
+      <div class="sect">Mes fautes</div>
+      ${faults}
+      ${
+        n
+          ? `<div class="sect">Ta dernière partie</div>
+        <button class="tile wide-tile" data-action="coach-first">${icons.target}<b>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''} à rejouer</b><small>Avec ${coachLabel(this.s.coachId)}, dans la revue</small></button>`
+          : ''
+      }
       <div class="sect">Jouer</div>
       <div class="tiles">
         <button class="tile" data-action="go-play">${icons.play}<b>Contre l'ordi</b><small>Choisis le niveau</small></button>
         <button class="tile" data-action="go-setup">${icons.start}<b>Depuis une position</b><small>Place les pièces</small></button>
-      </div>
-      <div class="sect">Arrive bientôt</div>
-      <div class="tiles">
-        ${soon('Défi du jour', 'Un problème par jour', icons.star)}
-        ${soon('Série', 'Jours d’affilée', icons.bolt)}
-        ${soon('Mes fautes', 'Toutes tes parties en exercices', icons.target)}
       </div>`;
+  }
+
+  // ───────────────────────── Exercices ─────────────────────────
+
+  private async loadDaily(): Promise<void> {
+    this.dailyState = 'loading';
+    try {
+      const r = await fetch('https://lichess.org/api/puzzle/daily', { headers: { Accept: 'application/json' } });
+      if (!r.ok) throw new Error(String(r.status));
+      const p = parseLichessDaily(await r.json(), dayKey(Date.now()));
+      if (!p) throw new Error('format');
+      if (this.daily?.id === p.id) p.result = this.daily.result;
+      this.daily = p;
+      saveJSON('daily', p);
+      this.dailyState = 'idle';
+    } catch {
+      this.dailyState = 'error';
+    }
+    if (this.view === 'train' && !this.drill) this.renderPage();
+    else if (this.view === 'home') this.renderPage();
+  }
+
+  private startDaily(): void {
+    const p = this.daily;
+    if (!p || p.date !== dayKey(Date.now())) {
+      if (this.view !== 'train') this.setView('train');
+      if (this.dailyState !== 'loading') void this.loadDaily().then(() => this.daily?.date === dayKey(Date.now()) && this.startDaily());
+      return;
+    }
+    const tl = themeLabels(p.themes);
+    this.openDrill('daily', p.id, p, 'Défi du jour', `${p.rating ? `Niveau ${p.rating}` : 'Lichess'}${tl.length ? ` · ${tl.join(' · ')}` : ''}`, [], 'drillDaily');
+  }
+
+  private startFaults(): void {
+    const q = dueExercises(this.exercises, Date.now())
+      .slice(0, 10)
+      .map(e => e.id);
+    if (q.length) this.nextFault(q, 0);
+  }
+
+  private nextFault(queue: string[], done: number): void {
+    const e = this.exercises.find(x => x.id === queue[0]);
+    if (!e) return this.exitDrill();
+    const glyph = `<span class="qbadge" style="--qc:${QUALITY_INFO[e.quality].color}">${qualityGlyph(e.quality)}</span>`;
+    this.openDrill(
+      'fault',
+      e.id,
+      e,
+      `Mes fautes · ${done + 1}/${done + queue.length}`,
+      `${e.opp ? `Contre ${esc(e.opp)}` : 'Ta partie'}, coup ${e.moveNo} : tu avais joué <b class="san">${esc(e.played)}</b> ${glyph}`,
+      queue.slice(1),
+      'drillFault',
+      done,
+    );
+  }
+
+  private openDrill(kind: 'fault' | 'daily', id: string, p: { fen: string; moves: string[]; lastMove?: string }, title: string, sub: string, queue: string[], sayKey: SayKey, done = 0): void {
+    this.drill?.d.destroy();
+    this.drill = null;
+    stopSpeaking();
+    if (this.view !== 'train') this.setView('train');
+    const page = $('#page');
+    this.drill = { kind, id, d: null as unknown as Drill, title, sub, queue, done, say: sayKey };
+    page.innerHTML = this.drillHtml();
+    this.drill.d = new Drill($('#drill-board'), p, { sounds: this.s.sounds, onChange: st => this.onDrill(st) });
+    $('#drill-ui').innerHTML = this.drillUiHtml();
+    document.body.classList.add('drilling');
+    window.scrollTo({ top: 0 });
+  }
+
+  private drillHtml(): string {
+    const dr = this.drill!;
+    return `
+      <div class="drill">
+        <div class="drill-head">
+          <button class="back-btn show" data-action="drill-exit">${icons.back}<span>Retour</span></button>
+          <div class="drill-title"><b>${dr.title}</b><small>${dr.sub}</small></div>
+        </div>
+        <div class="drill-wrap"><div id="drill-board" class="drill-board"></div></div>
+        <div id="drill-ui">${this.drillUiHtml()}</div>
+      </div>`;
+  }
+
+  private drillUiHtml(): string {
+    const dr = this.drill!;
+    const d = dr.d as Drill | null;
+    const st: DrillState = d?.state ?? 'play';
+    const turn = d ? (d.color === 'white' ? 'les Blancs' : 'les Noirs') : '';
+    const key: SayKey = st === 'solved' ? 'drillSolved' : st === 'shown' ? 'drillShown' : dr.say;
+    const ctx = dr.kind === 'daily' ? { rating: this.daily?.rating } : {};
+    const done = st === 'solved' || st === 'shown';
+    const more = dr.kind === 'fault' && dr.queue.length > 0;
+    const actions = done
+      ? more
+        ? `<button class="btn primary wide" data-action="drill-next">${icons.chevron}<span>Exercice suivant</span></button>`
+        : `<button class="btn primary wide" data-action="drill-exit"><span>Terminer</span></button>`
+      : `<div class="btn-row"><button class="btn" data-action="drill-hint">${icons.bulb}<span>Indice</span></button>
+         <button class="btn" data-action="drill-solution"><span>Solution</span></button></div>`;
+    return `
+      <div class="drill-status ${st}">${st === 'solved' ? (d?.helped ? 'Résolu avec aide' : 'Réussi du premier coup !') : st === 'shown' ? 'Solution' : st === 'wrong' ? 'Pas ce coup-là' : `À ${turn} de jouer`}</div>
+      ${this.coachBubble(this.say(key, ctx))}
+      ${actions}`;
+  }
+
+  private onDrill(st: DrillState): void {
+    const dr = this.drill;
+    if (!dr) return;
+    if (st === 'wrong') dr.say = 'drillWrong';
+    if (st === 'good') dr.say = 'drillGood';
+    if (st === 'solved' || st === 'shown') {
+      const clean = st === 'solved' && !dr.d.helped;
+      if (dr.kind === 'fault') {
+        this.exercises = recordExercise(this.exercises, dr.id, clean, Date.now());
+        saveJSON('exercises', this.exercises);
+      } else if (this.daily && st === 'solved') {
+        this.daily.result = clean ? 'clean' : (this.daily.result ?? 'helped');
+        saveJSON('daily', this.daily);
+      }
+      if (st === 'solved') this.markActive();
+      if (st === 'solved') $('#drill-board')?.closest('.drill-wrap')?.classList.add('win');
+    }
+    const ui = $('#drill-ui');
+    if (ui) ui.innerHTML = this.drillUiHtml();
+  }
+
+  private exitDrill(): void {
+    this.drill?.d.destroy();
+    this.drill = null;
+    document.body.classList.remove('drilling');
+    stopSpeaking();
+    if (this.view === 'train') {
+      this.renderPage();
+      window.scrollTo({ top: 0 });
+    }
   }
 
   private reviewEmptyHtml(): string {
     return `
       <div class="hero">
         <h1>Comment<br/>j'ai joué ?</h1>
-        ${this.coachBubble('Choisis une partie : je calcule ta précision, ton Elo estimé, et je te montre les moments clés.')}
+        ${this.coachBubble(this.say('reviewEmpty'))}
         <div class="hero-actions">
           <button class="btn primary" data-action="games">${icons.download}<span>Importer</span></button>
           <button class="btn" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
@@ -1021,7 +1223,7 @@ export class App {
     const todo = this.reviewTodo();
     if (!todo.length) {
       // Sur l'écran bilan, le résultat s'affiche directement : pas besoin de le dire.
-      if (this.view !== 'review') this.toast('Toute la partie est déjà analysée ✓');
+      if (this.view === 'analysis') this.toast('Toute la partie est déjà analysée ✓');
       return;
     }
     const review = {
@@ -1327,7 +1529,7 @@ export class App {
       el.classList.remove('card');
       if (asked && this.review) {
         const pct = this.review.total ? Math.round((100 * this.review.done) / this.review.total) : 0;
-        el.innerHTML = `${this.coachBubble('Je regarde ta partie coup par coup… Encore quelques secondes.')}
+        el.innerHTML = `${this.coachBubble(this.say('reviewing'))}
           <div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
           <p class="muted small center">Analyse : ${this.review.done} / ${this.review.total} positions</p>`;
       } else el.innerHTML = `<button class="btn primary wide" data-action="summary-open">${icons.bolt}<span>Analyser la partie</span></button>`;
@@ -1336,6 +1538,8 @@ export class App {
     const rated = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
     const sum = summarize(moves, { white: rated(this.game.headers.WhiteElo), black: rated(this.game.headers.BlackElo) });
     this.rememberAccuracy(sum.white.accuracy, sum.black.accuracy);
+    this.harvestFaults(moves);
+    this.markActive();
     const h = this.game.headers;
     const name = (n: string | undefined, d: string) => esc(n && n !== '?' ? n : d);
     const acc = (a: number | null) => (a === null ? '–' : a.toFixed(1).replace('.', ','));
@@ -1353,7 +1557,7 @@ export class App {
     };
     const n = this.s.coach ? this.keyMoments().length : 0;
     el.innerHTML = `
-      ${this.coachBubble(this.summaryText(moves))}
+      ${this.coachBubble(this.summaryText(moves, c => sum[c].accuracy))}
       <div class="acc-row">${accCard('white')}${accCard('black')}</div>
       ${
         this.mySide
@@ -1380,25 +1584,67 @@ export class App {
       <button class="btn ghost wide" data-action="summary-redo">Relancer l'analyse</button>`;
   }
 
-  /** Phrase d'ouverture du coach sur le bilan. */
-  private summaryText(moves: Array<ReviewMove & { node: MoveNode }>): string {
+  /** Phrase d'ouverture du coach sur le bilan (ton du coach choisi). */
+  private summaryText(moves: Array<ReviewMove & { node: MoveNode }>, accuracy: (c: Color) => number | null): string {
     const serious = new Set<Quality>(['mistake', 'miss', 'blunder']);
     const side = this.mySide;
     const of = (c: Color) => moves.filter(m => m.mover === c);
     const faults = (c: Color) => of(c).filter(m => m.quality && serious.has(m.quality));
     const moveNo = (m: { node: MoveNode }) => Math.ceil(m.node.ply / 2);
-    if (!side) {
-      const w = faults('white').length;
-      const b = faults('black').length;
-      const f = (k: number) => (k ? `${k} faute${k > 1 ? 's' : ''}` : 'aucune faute');
-      return `Côté Blancs, ${f(w)} ; côté Noirs, ${f(b)}. Tu jouais quel camp ? Je ferai un bilan rien que pour toi.`;
-    }
+    if (!side) return this.say('sumNoSide', { w: faults('white').length, b: faults('black').length });
     const mine = faults(side);
-    const brill = of(side).filter(m => m.quality === 'brilliant' || m.quality === 'great').length;
-    const plus = brill ? ` Et ${brill} coup${brill > 1 ? 's' : ''} remarquable${brill > 1 ? 's' : ''} !` : '';
-    if (!mine.length) return `Très propre : aucune vraie faute de ta part.${plus}`;
-    if (mine.length === 1) return `Belle partie dans l'ensemble. Une seule vraie faute, au <b>${moveNo(mine[0])}<sup>e</sup> coup</b>. On la regarde ?${plus}`;
-    return `${mine.length} fautes à revoir, la première au <b>${moveNo(mine[0])}<sup>e</sup> coup</b>. On les reprend une par une ?${plus}`;
+    const a = accuracy(side);
+    const ctx: SayCtx = {
+      n: mine.length,
+      move: mine[0] ? moveNo(mine[0]) : 0,
+      brill: of(side).filter(m => m.quality === 'brilliant' || m.quality === 'great').length,
+      acc: a === null ? '–' : a.toFixed(1).replace('.', ','),
+    };
+    return this.say(mine.length === 0 ? 'sumClean' : mine.length === 1 ? 'sumOne' : 'sumMany', ctx);
+  }
+
+  /** Les fautes du joueur deviennent des exercices (une fois la partie analysée). */
+  private harvestFaults(moves: Array<ReviewMove & { node: MoveNode }>): void {
+    const side = this.mySide;
+    const gid = gameId(this.game);
+    if (!side || this.harvested.has(gid + side)) return;
+    this.harvested.add(gid + side);
+    const h = this.game.headers;
+    const opp = (side === 'white' ? h.Black : h.White) || '';
+    const fresh: Exercise[] = [];
+    for (const m of moves) {
+      if (m.mover !== side || !m.quality || !['mistake', 'miss', 'blunder'].includes(m.quality)) continue;
+      const parent = m.node.parent!;
+      const best = this.evalOf(parent.fen)?.best;
+      if (!best || best === m.node.uci) continue;
+      fresh.push({
+        id: exerciseId(parent.fen, best),
+        fen: parent.fen,
+        moves: [best],
+        lastMove: parent.uci || undefined,
+        played: localizeSan(m.node.san, this.s.lang),
+        quality: m.quality as FaultQuality,
+        opp: opp && opp !== '?' ? opp : '',
+        moveNo: Math.ceil(m.node.ply / 2),
+        gameId: gid,
+        added: Date.now(),
+        box: 0,
+        due: 0,
+        tries: 0,
+        solved: 0,
+      });
+    }
+    const before = this.exercises.length;
+    this.exercises = addExercises(this.exercises, fresh);
+    if (this.exercises.length !== before) saveJSON('exercises', this.exercises);
+  }
+
+  private markActive(): void {
+    const d = markActive(this.days, Date.now());
+    if (d !== this.days) {
+      this.days = d;
+      saveJSON('days', d);
+    }
   }
 
   /** Va au prochain coup d'une qualité donnée pour un camp (en boucle). */
@@ -1720,6 +1966,7 @@ export class App {
           <div class="coach-who">${coachLabel(this.s.coachId)}</div>
           <div class="coach-title"><span class="qbadge" aria-hidden="true">${qualityGlyph(q)}</span> ${this.rich(e.title)}</div>
         </div>
+        ${'speechSynthesis' in window ? `<button class="speak" data-action="speak" aria-label="Écouter">${icons.volume}</button>` : ''}
         <span class="coach-eval" title="Évaluation avant → après">${fmtScore(before.score)} → ${fmtScore(after.score)}</span>
       </div>
       ${e.lines.map(l => `<p>${this.rich(l)}</p>`).join('')}
@@ -2906,6 +3153,42 @@ export class App {
         if (this.orientation !== this.mySide) this.flip();
         this.renderSummary();
         this.renderCoach();
+        break;
+      }
+      case 'daily-start':
+        this.startDaily();
+        break;
+      case 'daily-retry':
+        void this.loadDaily();
+        this.renderPage();
+        break;
+      case 'faults-start':
+        this.startFaults();
+        break;
+      case 'drill-hint': {
+        const dr = this.drill;
+        if (!dr) break;
+        dr.d.hint();
+        dr.say = 'drillHint';
+        $('#drill-ui').innerHTML = this.drillUiHtml();
+        break;
+      }
+      case 'drill-solution':
+        this.drill?.d.showSolution();
+        break;
+      case 'drill-next': {
+        const dr = this.drill;
+        if (dr) this.nextFault(dr.queue, dr.done + 1);
+        break;
+      }
+      case 'drill-exit':
+        this.exitDrill();
+        break;
+      case 'speak': {
+        const box = el.closest('.bubble, .coach');
+        if (!box) break;
+        const parts = [...box.querySelectorAll<HTMLElement>('.bubble-body p, .coach-title, :scope > p')].map(x => x.innerHTML);
+        speak(this.s.coachId, parts.join('. '));
         break;
       }
       case 'rev-summary':

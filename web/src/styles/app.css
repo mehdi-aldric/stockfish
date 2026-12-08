@@ -2777,3 +2777,240 @@ body[data-screen='summary'] #summary > .side-pick {
 [data-theme='dark'] .dot.b {
   box-shadow: 0 0 0 1.5px #a9bed6;
 }
+
+/* ═════════════ Entraînement ═════════════ */
+.speak {
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--accent-strong);
+}
+.speak svg {
+  width: 17px;
+  height: 17px;
+}
+.coach-head .speak {
+  float: none;
+  flex: none;
+  margin: 0;
+}
+.streak {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  gap: 10px 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 0;
+}
+.st-n {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--sun) 22%, transparent);
+  color: #c77a00;
+  font: 900 26px var(--font-display);
+}
+[data-theme='dark'] .st-n {
+  color: var(--sun);
+}
+.st-n svg {
+  width: 24px;
+  height: 24px;
+  fill: var(--sun);
+  stroke: #e09a1c;
+}
+.st-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.st-txt b {
+  font: 800 16px var(--font-body);
+}
+.st-txt small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.st-week {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+.st-week span {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 800 12px var(--font-body);
+}
+.st-week span.on {
+  background: var(--sun);
+  color: var(--navy);
+}
+.st-week span.today {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.faults {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 0;
+}
+.f-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.f-head b {
+  font: 900 18px var(--font-display);
+}
+.f-head span {
+  color: var(--accent-strong);
+  font-weight: 800;
+  font-size: 13px;
+}
+.f-list {
+  display: flex;
+  flex-direction: column;
+}
+.f-li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.f-txt {
+  display: flex;
+  flex-direction: column;
+}
+.f-li small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.wide-tile {
+  min-height: 0;
+  width: 100%;
+}
+.wide-tile svg {
+  margin-bottom: 6px;
+}
+.train-main .btn:not(.primary) {
+  background: rgb(255 255 255 / 0.1);
+  border-color: transparent;
+  color: #fff;
+}
+
+/* Écran d'exercice */
+.drill {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drill-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.back-btn.show {
+  display: inline-flex;
+  flex: none;
+}
+.drill-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.drill-title b {
+  font: 900 18px var(--font-display);
+  letter-spacing: -0.02em;
+}
+.drill-title small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.drill-wrap {
+  align-self: center;
+  width: min(var(--board), calc(100vw - 28px));
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  transition: box-shadow 0.3s;
+}
+.drill-board {
+  width: 100%;
+  height: 100%;
+}
+.drill-wrap.win {
+  animation: win 0.7s var(--ease-spring);
+  box-shadow: 0 0 0 4px #5dbb4b, var(--shadow);
+}
+@keyframes win {
+  40% {
+    transform: scale(1.025);
+  }
+}
+.drill-status {
+  align-self: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-weight: 800;
+  font-size: 14px;
+}
+.drill-status.wrong {
+  background: #e5383b;
+  color: #fff;
+}
+.drill-status.solved {
+  background: #5dbb4b;
+  color: #fff;
+}
+.drill-status.good {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+#drill-ui {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#drill-ui .btn-row {
+  display: flex;
+  gap: 8px;
+}
+#drill-ui .btn-row .btn {
+  min-height: 48px;
+}
+body[data-view='train'] .page:has(.drill) .bubble-body {
+  animation: page-in 0.25s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .drill-wrap.win {
+    animation: none;
+  }
+}
+
+/* Exercice en cours : plein écran, sans onglets */
+body.drilling .tabbar {
+  display: none;
+}
+body.drilling #app {
+  padding-bottom: calc(var(--safe-bottom) + 20px);
+}
