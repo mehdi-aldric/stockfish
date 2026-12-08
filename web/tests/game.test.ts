@@ -127,3 +127,14 @@ describe('triple répétition', () => {
     expect(g.chess().isThreefoldRepetition()).toBe(false);
   });
 });
+
+describe('pgn : en-têtes conservés', () => {
+  it('garde joueurs, Elo et résultat à l’aller-retour', () => {
+    const g = Game.fromPgn('[White "Alice A"]\n[Black "Bob"]\n[WhiteElo "1500"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0');
+    const h = Game.fromPgn(g.pgn()).headers;
+    expect(h.White).toBe('Alice A');
+    expect(h.WhiteElo).toBe('1500');
+    expect(h.Result).toBe('1-0');
+    expect(g.pgn().endsWith('1-0')).toBe(true);
+  });
+});

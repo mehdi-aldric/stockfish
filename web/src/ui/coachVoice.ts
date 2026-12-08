@@ -16,6 +16,7 @@ export interface Ctx {
   brill?: number;
   rating?: number;
   days?: number;
+  theme?: string;
 }
 
 type Line = (c: Ctx) => string;
@@ -31,6 +32,7 @@ export type Key =
   | 'sumMany'
   | 'drillFault'
   | 'drillDaily'
+  | 'drillTheme'
   | 'drillGood'
   | 'drillSolved'
   | 'drillWrong'
@@ -54,6 +56,7 @@ const CHARLOTTE: Phrases = {
   sumMany: c => `${c.n} fautes à revoir, la première au <b>${c.move}<sup>e</sup> coup</b>. On les reprend une par une ?${brillTail(c, n => `Et ${plural(n, 'coup')} remarquable${n > 1 ? 's' : ''} !`)}`,
   drillFault: () => "Tu t'es trompé ici pendant ta partie. Prends ton temps : quel était le meilleur coup ?",
   drillDaily: () => 'Le défi du jour. Regarde bien toutes les pièces avant de jouer.',
+  drillTheme: c => `On travaille : <b>${c.theme}</b>. Cherche le motif, il est forcément là.`,
   drillGood: () => "Oui, c'est ça ! Continue.",
   drillSolved: () => 'Bravo, tu as trouvé ! Ce genre de coup, tu le verras plus vite la prochaine fois.',
   drillWrong: () => "Pas tout à fait. Ce n'est pas grave : regarde ce que ce coup laisse à l'adversaire, et réessaie.",
@@ -74,6 +77,7 @@ const YASSIR: Phrases = {
   sumMany: c => `${c.n} fautes, la première au <b>${c.move}<sup>e</sup> coup</b>. On les attaque une par une ?${brillTail(c, n => `Et ${plural(n, 'coup')} très fort${n > 1 ? 's' : ''} quand même.`)}`,
   drillFault: () => 'Tu as raté quelque chose ici. Cherche le coup le plus fort : échecs, prises, menaces.',
   drillDaily: () => 'Défi du jour. Il y a un coup qui fait mal, trouve-le.',
+  drillTheme: c => `${c.theme}, c'est le thème. Trouve le coup qui fait mal.`,
   drillGood: () => 'Exact ! Enchaîne.',
   drillSolved: () => 'Boum ! C’est exactement ça.',
   drillWrong: () => 'Non, ce n’est pas ça. Regarde les échecs et les prises d’abord.',
@@ -94,6 +98,7 @@ const HENRI: Phrases = {
   sumMany: c => `${c.n} fautes à étudier, la première au <b>${c.move}<sup>e</sup> coup</b>. Prenons-les dans l’ordre.${brillTail(c, n => `Il y eut aussi ${plural(n, 'coup')} remarquable${n > 1 ? 's' : ''}.`)}`,
   drillFault: () => 'Position tirée de votre partie. Avant de jouer : quelles pièces sont mal défendues ?',
   drillDaily: () => 'Le problème du jour. Observez la position dans son ensemble avant de choisir.',
+  drillTheme: c => `Thème : ${c.theme}. Regardez d’abord quelles pièces peuvent être visées.`,
   drillGood: () => 'Juste. Poursuivez.',
   drillSolved: () => 'Très bien. Voilà un coup qui respecte la position.',
   drillWrong: () => 'Pas encore. Revenez aux bases : roi, pièces non défendues, cases faibles.',
@@ -114,6 +119,7 @@ const WILLIAM: Phrases = {
   sumMany: c => `Précision ${c.acc}. ${c.n} fautes, la première au coup <b>${c.move}</b>. On les classe par coût.${brillTail(c, n => `${n} coup${n > 1 ? 's' : ''} noté${n > 1 ? 's' : ''} !! ou ! aussi.`)}`,
   drillFault: () => 'Dans ta partie, ce coup t’a coûté de l’évaluation. Le meilleur coup la garde.',
   drillDaily: c => `Défi du jour${c.rating ? `, classé ${c.rating}` : ''}. À toi.`,
+  drillTheme: c => `${c.theme}${c.rating ? `, classé ${c.rating}` : ''}. À toi.`,
   drillGood: () => 'Correct. Coup suivant.',
   drillSolved: () => 'Résolu. +1 à ta série d’exercices.',
   drillWrong: () => 'Incorrect. Ce coup perd de l’évaluation ; il existe mieux.',

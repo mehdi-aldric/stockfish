@@ -214,6 +214,9 @@ export class Game {
   /** PGN avec variantes entre parenthèses. */
   pgn(): string {
     const head: string[] = [];
+    const q = (v: string) => v.replace(/[\\"\]\n]/g, "'");
+    for (const [k, v] of Object.entries(this.headers))
+      if (k !== 'SetUp' && k !== 'FEN' && /^\w+$/.test(k)) head.push(`[${k} "${q(v)}"]`);
     if (this.startFen !== START_FEN) head.push('[SetUp "1"]', `[FEN "${this.startFen}"]`);
     const tokens: string[] = [];
     const label = (n: MoveNode, force: boolean) => {
@@ -237,7 +240,7 @@ export class Game {
       }
     };
     walk(this.root, tokens, true);
-    tokens.push('*');
+    tokens.push(/^(1-0|0-1|1\/2-1\/2)$/.test(this.headers.Result ?? '') ? this.headers.Result : '*');
     return (head.length ? head.join('\n') + '\n\n' : '') + tokens.join(' ');
   }
 

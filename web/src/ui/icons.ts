@@ -41,4 +41,7 @@ export const icons = {
   volume: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'),
   flag: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
   bolt: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>'),
+  more: svg('<path d="M5 12h0M12 12h0M19 12h0" stroke-width="3.2"/>'),
+  trend: svg('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
+  puzzle: svg('<path d="M10 3.5a2 2 0 0 1 4 0V6h4v4h-2.5a2 2 0 0 0 0 4H18v4h-4v-2.5a2 2 0 0 0-4 0V18H6v-4h2.5a2 2 0 0 0 0-4H6V6h4z"/>'),
 };

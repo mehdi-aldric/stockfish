@@ -168,3 +168,31 @@ export function themeLabels(themes: string[]): string[] {
     .filter((t): t is string => !!t && !['Avantage', 'Écrasant', 'Milieu de partie'].includes(t))
     .slice(0, 2);
 }
+
+/** Thèmes proposés à l'entraînement (identifiants de l'API Lichess « angle »). */
+export const TRAIN_THEMES: Array<[string, string]> = [
+  ['mateIn1', 'Mat en 1'],
+  ['mateIn2', 'Mat en 2'],
+  ['fork', 'Fourchette'],
+  ['pin', 'Clouage'],
+  ['skewer', 'Enfilade'],
+  ['discoveredAttack', 'Découverte'],
+  ['hangingPiece', 'Pièce en prise'],
+  ['backRankMate', 'Mat du couloir'],
+  ['sacrifice', 'Sacrifice'],
+  ['endgame', 'Finales'],
+];
+
+export type ThemeLevel = 'easier' | 'normal' | 'harder';
+
+export function themePuzzleUrl(theme: string, level: ThemeLevel): string {
+  return `https://lichess.org/api/puzzle/next?angle=${encodeURIComponent(theme)}${level === 'normal' ? '' : `&difficulty=${level}`}`;
+}
+
+/** Réussites par thème : n essais, ok réussis sans aide. */
+export type ThemeStats = Record<string, { n: number; ok: number }>;
+
+export function recordTheme(stats: ThemeStats, theme: string, clean: boolean): ThemeStats {
+  const cur = stats[theme] ?? { n: 0, ok: 0 };
+  return { ...stats, [theme]: { n: cur.n + 1, ok: cur.ok + (clean ? 1 : 0) } };
+}

@@ -30,6 +30,11 @@ import {
   recordExercise,
   streak,
   themeLabels,
+  TRAIN_THEMES,
+  type ThemeLevel,
+  type ThemeStats,
+  recordTheme,
+  themePuzzleUrl,
 } from './train/store';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
@@ -61,8 +66,11 @@ import {
 import { type InfoLine, type Score, evalPercent, formatNps, formatScore, toWhitePov, winningChances } from './engine/uci';
 import { type Settings, loadJSON, loadSettings, saveJSON, saveSettings } from './settings';
 import { type GraphPoint, graphSvg, pointAt } from './ui/graph';
-import { type Cursor, type OnlineGame, SOURCE_LABEL, SourceError, fetchGames, fetchMore } from './online/sources';
-import { ELO_SLOPE, type ReviewMove, summarize } from './chess/review';
+import { type Cursor, type OnlineGame, type Source, SOURCE_LABEL, SourceError, fetchGames, fetchMore } from './online/sources';
+import { ELO_SLOPE, type ReviewMove, type SideSummary, summarize } from './chess/review';
+import { type RecentGame, freshGames, gameStat, progressStats, upsertRecent } from './progress';
+import { progressHtml } from './ui/progressView';
+import { askPersistence, backupName, exportData, importData } from './backup';
 import { ReviewPool, poolSize } from './engine/pool';
 import { type RemoteEval, cloudEval, serverAnalyse, serverHealth } from './engine/remote';
 import { type Explanation, explainMove, fmtScore } from './chess/explain';
@@ -72,7 +80,7 @@ import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardSty
 
 type Mode = 'analysis' | 'setup' | 'play';
 /** Onglets de l'app : une question par écran (voir docs/DESIGN.md). */
-type View = 'home' | 'review' | 'analysis' | 'train';
+type View = 'home' | 'review' | 'analysis' | 'train' | 'progress';
 /** Éval maximale (cp, point de vue du coach) sous laquelle il accepte la nulle. */
 const DRAW_ACCEPT: Record<CoachId, number> = { charlotte: 150, yassir: 0, william: -200, henri: -60 };
 const MATCH_PERSONA: Record<CoachId, string> = {
@@ -81,24 +89,33 @@ const MATCH_PERSONA: Record<CoachId, string> = {
   william: 'Chambreur, un peu d’ego',
   henri: 'Serein, nonchalant, redoutable',
 };
-const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Bilan', analysis: 'Analyse', train: 'Entraînement' };
-/** Partie récente (accueil) : de quoi la rouvrir et afficher son résultat. */
-interface RecentGame {
-  id: string;
-  white: string;
-  black: string;
-  result: string;
-  date: string;
-  side: Color | null;
-  pgn: string;
-  acc: [number | null, number | null] | null;
-  at: number;
-}
+const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Bilan', analysis: 'Analyse', train: 'Entraînement', progress: 'Ma progression' };
 const gameId = (g: Game) => {
   const h = g.headers;
   const line = g.line();
   return [h.White, h.Black, h.Date, h.Result, line.length, line.at(-1)?.san].join('|');
 };
+/** Entrée d'historique pour une partie (null si elle n'a pas de coups). */
+function recentOf(g: Game, side: Color | null, old?: RecentGame): RecentGame | null {
+  if (g.line().length < 2) return null;
+  const h = g.headers;
+  const named = (n: string | undefined, d: string) => (n && n !== '?' ? n : d);
+  const elo = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
+  return {
+    ...old,
+    id: gameId(g),
+    white: named(h.White, 'Blancs'),
+    black: named(h.Black, 'Noirs'),
+    result: h.Result ?? '*',
+    date: h.Date && /^\d{4}\.\d\d\.\d\d$/.test(h.Date) ? shortDate(new Date(h.Date.replace(/\./g, '-')).getTime()) : '',
+    side: side ?? old?.side ?? null,
+    pgn: g.pgn(),
+    acc: old?.acc ?? null,
+    at: Date.now(),
+    welo: elo(h.WhiteElo),
+    belo: elo(h.BlackElo),
+  };
+}
 type Tool = 'hand' | 'eraser' | Piece;
 
 interface Line {
@@ -202,15 +219,19 @@ export class App {
   private matchVoice = loadJSON<boolean>('matchVoice') ?? false;
   private records: MatchRecords = loadJSON<MatchRecords>('matches') ?? {};
   private drill: {
-    kind: 'fault' | 'daily';
+    kind: 'fault' | 'daily' | 'theme';
     id: string;
     d: Drill;
+    rating?: number;
     title: string;
     sub: string;
     queue: string[];
     done: number;
     say: SayKey;
   } | null = null;
+  private themeStats: ThemeStats = loadJSON<ThemeStats>('themes') ?? {};
+  private themeLevel: ThemeLevel = loadJSON<ThemeLevel>('themeLevel') ?? 'normal';
+  private themeLoading = '';
   private game: Game;
   private orientation: Color = 'white';
   private cg!: CgApi;
@@ -327,6 +348,8 @@ export class App {
     this.setMode('analysis');
     this.setView('home');
     void this.loadEngine(this.s.enginePref!);
+    void this.autoImport();
+    void askPersistence();
   }
 
   // ───────────────────────── Onglets ─────────────────────────
@@ -354,13 +377,13 @@ export class App {
       else if (this.summaryFor !== this.game) this.openSummary();
     }
     if (view !== 'review' || this.revStep === 'summary') this.preview = null;
-    const screen = view === 'home' || view === 'train' || (view === 'review' && !hasGame) ? 'page' : view === 'review' && this.revStep === 'summary' ? 'summary' : 'board';
+    const screen = view === 'home' || view === 'train' || view === 'progress' || (view === 'review' && !hasGame) ? 'page' : view === 'review' && this.revStep === 'summary' ? 'summary' : 'board';
     const b = document.body;
     b.dataset.view = view;
     b.dataset.screen = screen;
     b.classList.toggle('show-engine', this.showEngine);
     for (const t of document.querySelectorAll<HTMLElement>('#tabbar button'))
-      t.toggleAttribute('aria-current', t.dataset.view === (this.match && view === 'analysis' ? 'train' : view));
+      t.toggleAttribute('aria-current', t.dataset.view === (this.match && view === 'analysis' ? 'train' : view === 'progress' ? 'home' : view));
     $('#screen-title').textContent = this.match && view === 'analysis' ? `Contre ${COACHES[this.match.coach].name}` : VIEW_TITLE[view];
     b.classList.toggle('matching', !!this.match && view === 'analysis');
     this.renderPage();
@@ -391,7 +414,14 @@ export class App {
       return;
     }
     if (this.view === 'train' && this.drill && $('#drill-board')) return;
-    el.innerHTML = this.view === 'train' ? this.trainHtml() : this.view === 'review' ? this.reviewEmptyHtml() : this.homeHtml();
+    el.innerHTML =
+      this.view === 'train'
+        ? this.trainHtml()
+        : this.view === 'review'
+          ? this.reviewEmptyHtml()
+          : this.view === 'progress'
+            ? progressHtml(progressStats(this.recent), this.recent)
+            : this.homeHtml();
   }
 
   private coachBubble(text: string, extraId = '', id: CoachId = this.s.coachId): string {
@@ -410,27 +440,6 @@ export class App {
     const cur = has ? this.recent.find(r => r.id === gameId(g)) : undefined;
     const named = (n?: string) => (n && n !== '?' ? n : '');
     const accTxt = (a: number | null | undefined) => (a == null ? '–' : a.toFixed(1).replace('.', ','));
-    const resOf = (r: RecentGame) => {
-      if (!r.side || !/^(1-0|0-1|1\/2)/.test(r.result)) return { c: 'n', t: '•' };
-      if (r.result.startsWith('1/2')) return { c: 'd', t: 'N' };
-      const won = (r.result === '1-0') === (r.side === 'white');
-      return won ? { c: 'w', t: 'V' } : { c: 'l', t: 'D' };
-    };
-    const others = this.recent.filter(r => !cur || r.id !== cur.id).slice(0, 4);
-    const list = others.length
-      ? `<div class="sect">Parties récentes</div>
-        <div class="card list">${others
-          .map((r, i) => {
-            const res = resOf(r);
-            const opp = r.side === 'white' ? r.black : r.side === 'black' ? r.white : `${r.white} – ${r.black}`;
-            const myAcc = r.acc ? (r.side === 'black' ? r.acc[1] : r.acc[0]) : null;
-            return `<button class="li" data-action="recent-open" data-i="${this.recent.indexOf(r)}" style="--i:${i}">
-              <span class="res ${res.c}">${res.t}</span>
-              <span class="li-main"><b>${esc(opp)}</b><small>${esc(r.date || shortDate(r.at))}</small></span>
-              <span class="li-acc">${myAcc == null ? '' : accTxt(myAcc)}</span>${icons.chevron}</button>`;
-          })
-          .join('')}</div>`
-      : '';
     const now = Date.now();
     const hour = new Date(now).getHours();
     const hello = hour < 5 || hour >= 18 ? 'Bonsoir' : 'Bonjour';
@@ -463,10 +472,18 @@ export class App {
           `${daily.rating ? `Niveau ${daily.rating} · ` : ''}${esc(tl[0] ?? `Trait aux ${turn}`)}`),
       );
     }
+    const fresh = this.recent.filter(r => r.fresh);
+    if (fresh.length)
+      cards.push(
+        row('view', icons.download, '#12b5a0', `${fresh.length} nouvelle${fresh.length > 1 ? 's' : ''} partie${fresh.length > 1 ? 's' : ''}`,
+          'Importées automatiquement · à analyser', '', 'data-view="progress"'),
+      );
     const due = dueExercises(this.exercises, now);
     if (due.length)
       cards.push(row('faults-start', icons.target, '#ff7a45', 'Rejoue tes erreurs', `${due.length} faute${due.length > 1 ? 's' : ''} à revoir`));
     const st = streak(this.days, now);
+    const pst = progressStats(this.recent);
+    const prog = pst.acc != null ? `Précision ${accTxt(pst.acc)} % en moyenne` : pst.games ? `${pst.games} partie${pst.games > 1 ? 's' : ''}` : 'Tes stats, partie après partie';
     const tile = (action: string, icon: string, c: string, t: string, sub: string, extra = '') =>
       `<button class="ht" data-action="${action}" ${extra} style="--tc:${c}"><span class="ht-ic">${icon}</span><b>${t}</b><small>${sub}</small></button>`;
     const rings = BOT_ORDER.map(
@@ -484,14 +501,13 @@ export class App {
       <div class="h-tiles">
         ${tile('view', icons.board, '#5468ff', 'Analyse libre', 'Le moteur sur n’importe quelle position', 'data-view="analysis"')}
         ${tile('view', icons.target, '#ff7a45', 'Entraînement', st.count ? `Série de ${st.count} jour${st.count > 1 ? 's' : ''}` : 'Défi du jour et tes fautes', 'data-view="train"')}
-        ${tile('go-play', icons.play, '#12b5a0', 'Contre l’ordi', 'Stockfish, au niveau que tu veux')}
-        ${tile('go-setup', icons.start, '#f2669b', 'Placer les pièces', 'Analyse une position précise')}
+        ${tile('view', icons.trend, '#12b5a0', 'Ma progression', prog, 'data-view="progress"')}
+        ${tile('themes', icons.puzzle, '#f2669b', 'Thèmes', 'Fourchettes, clouages, mats…')}
       </div>
       <div class="sect">Affronter les coachs</div>
       <div class="rings">${rings}</div>
       ${cards.length ? `<div class="sect">À reprendre</div>
-      <div class="card h-list">${cards.join('')}</div>` : ''}
-      ${list}`;
+      <div class="card h-list">${cards.join('')}</div>` : ''}`;
   }
 
   private trainHtml(): string {
@@ -546,11 +562,24 @@ export class App {
         <button class="tile wide-tile" data-action="coach-first">${icons.target}<b>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''} à rejouer</b><small>Avec ${coachLabel(this.s.coachId)}, dans le bilan</small></button>`
           : ''
       }
-      <div class="sect">Jouer</div>
-      <div class="tiles">
-        <button class="tile" data-action="go-play">${icons.play}<b>Contre l'ordi</b><small>Choisis le niveau</small></button>
-        <button class="tile" data-action="go-setup">${icons.start}<b>Depuis une position</b><small>Place les pièces</small></button>
-      </div>`;
+      <div class="sect" id="themes">Exercices par thème</div>
+      <div class="card themes">
+        <div class="seg th-level" role="group" aria-label="Difficulté">${(
+          [
+            ['easier', 'Facile'],
+            ['normal', 'Normal'],
+            ['harder', 'Difficile'],
+          ] as Array<[ThemeLevel, string]>
+        )
+          .map(([k, t]) => `<button data-action="theme-level" data-v="${k}" aria-pressed="${this.themeLevel === k}">${t}</button>`)
+          .join('')}</div>
+        <div class="th-grid">${TRAIN_THEMES.map(([k, t]) => {
+          const st = this.themeStats[k];
+          return `<button class="th" data-action="theme-start" data-v="${k}" ${this.themeLoading === k ? 'aria-busy="true"' : ''}>
+            <b>${t}</b><small>${this.themeLoading === k ? 'Chargement…' : st ? `${st.ok}/${st.n} réussis` : 'Pas encore essayé'}</small></button>`;
+        }).join('')}</div>
+        <p class="muted small">Des problèmes tirés de la base de Lichess, différents à chaque fois.</p>
+      </div></div>`;
   }
 
   // ───────────────────────── Exercices ─────────────────────────
@@ -584,6 +613,27 @@ export class App {
     this.openDrill('daily', p.id, p, 'Défi du jour', `${p.rating ? `Niveau ${p.rating}` : 'Lichess'}${tl.length ? ` · ${tl.join(' · ')}` : ''}`, [], 'drillDaily');
   }
 
+  /** Exercice tiré au hasard dans la base Lichess sur un thème. */
+  private async startTheme(theme: string): Promise<void> {
+    if (this.themeLoading) return;
+    const label = TRAIN_THEMES.find(t => t[0] === theme)?.[1] ?? theme;
+    this.themeLoading = theme;
+    if (!this.drill) this.renderPage();
+    try {
+      const r = await fetch(themePuzzleUrl(theme, this.themeLevel), { headers: { Accept: 'application/json' } });
+      if (!r.ok) throw new Error(String(r.status));
+      const p = parseLichessDaily(await r.json(), '');
+      if (!p) throw new Error('format');
+      this.themeLoading = '';
+      const st = this.themeStats[theme];
+      this.openDrill('theme', theme, p, `Thème · ${label}`, `${p.rating ? `Niveau ${p.rating}` : 'Lichess'}${st ? ` · ${st.ok}/${st.n} réussis` : ''}`, [], 'drillTheme', 0, p.rating);
+    } catch {
+      this.themeLoading = '';
+      this.toast('Impossible de joindre Lichess. Vérifie ta connexion.');
+      if (!this.drill) this.renderPage();
+    }
+  }
+
   private startFaults(): void {
     const q = dueExercises(this.exercises, Date.now())
       .slice(0, 10)
@@ -607,13 +657,23 @@ export class App {
     );
   }
 
-  private openDrill(kind: 'fault' | 'daily', id: string, p: { fen: string; moves: string[]; lastMove?: string }, title: string, sub: string, queue: string[], sayKey: SayKey, done = 0): void {
+  private openDrill(
+    kind: 'fault' | 'daily' | 'theme',
+    id: string,
+    p: { fen: string; moves: string[]; lastMove?: string },
+    title: string,
+    sub: string,
+    queue: string[],
+    sayKey: SayKey,
+    done = 0,
+    rating?: number,
+  ): void {
     this.drill?.d.destroy();
     this.drill = null;
     stopSpeaking();
     if (this.view !== 'train') this.setView('train');
     const page = $('#page');
-    this.drill = { kind, id, d: null as unknown as Drill, title, sub, queue, done, say: sayKey };
+    this.drill = { kind, id, d: null as unknown as Drill, title, sub, queue, done, say: sayKey, rating };
     page.innerHTML = this.drillHtml();
     this.drill.d = new Drill($('#drill-board'), p, { sounds: this.s.sounds, onChange: st => this.onDrill(st), onPosition: f => this.renderDrillCaptures(f) });
     this.renderDrillCaptures(p.fen);
@@ -643,9 +703,14 @@ export class App {
     const st: DrillState = d?.state ?? 'play';
     const turn = d ? (d.color === 'white' ? 'Blancs' : 'Noirs') : '';
     const key: SayKey = st === 'solved' ? 'drillSolved' : st === 'shown' ? 'drillShown' : dr.say;
-    const ctx = dr.kind === 'daily' ? { rating: this.daily?.rating } : {};
+    const ctx =
+      dr.kind === 'daily'
+        ? { rating: this.daily?.rating }
+        : dr.kind === 'theme'
+          ? { rating: dr.rating, theme: TRAIN_THEMES.find(t => t[0] === dr.id)?.[1] ?? dr.id }
+          : {};
     const done = st === 'solved' || st === 'shown';
-    const more = dr.kind === 'fault' && dr.queue.length > 0;
+    const more = (dr.kind === 'fault' && dr.queue.length > 0) || dr.kind === 'theme';
     const actions = done
       ? more
         ? `<button class="btn primary wide" data-action="drill-next">${icons.chevron}<span>Exercice suivant</span></button>`
@@ -668,6 +733,9 @@ export class App {
       if (dr.kind === 'fault') {
         this.exercises = recordExercise(this.exercises, dr.id, clean, Date.now());
         saveJSON('exercises', this.exercises);
+      } else if (dr.kind === 'theme') {
+        this.themeStats = recordTheme(this.themeStats, dr.id, clean);
+        saveJSON('themes', this.themeStats);
       } else if (this.daily && st === 'solved') {
         this.daily.result = clean ? 'clean' : (this.daily.result ?? 'helped');
         saveJSON('daily', this.daily);
@@ -701,32 +769,75 @@ export class App {
       </div>`;
   }
 
-  /** Mémorise la partie ouverte pour l'accueil (20 dernières). */
-  private rememberGame(g: Game, side: Color | null): void {
-    if (g.line().length < 2) return;
-    const h = g.headers;
-    const id = gameId(g);
-    const old = this.recent.find(r => r.id === id);
-    const named = (n: string | undefined, d: string) => (n && n !== '?' ? n : d);
-    const entry: RecentGame = {
-      id,
-      white: named(h.White, 'Blancs'),
-      black: named(h.Black, 'Noirs'),
-      result: h.Result ?? '*',
-      date: h.Date && /^\d{4}\.\d\d\.\d\d$/.test(h.Date) ? shortDate(new Date(h.Date.replace(/\./g, '-')).getTime()) : '',
-      side,
-      pgn: g.pgn(),
-      acc: old?.acc ?? null,
-      at: Date.now(),
-    };
-    this.recent = [entry, ...this.recent.filter(r => r.id !== id)].slice(0, 20);
+  /** Récupère tes dernières parties Chess.com / Lichess (au plus toutes les 20 min). */
+  private async autoImport(force = false): Promise<void> {
+    const s = this.s;
+    const users: Array<[Source, string]> = [];
+    if (s.chesscomUser) users.push(['chesscom', s.chesscomUser]);
+    if (s.lichessUser) users.push(['lichess', s.lichessUser]);
+    if ((!s.autoImport && !force) || !users.length || !navigator.onLine) return;
+    const last = loadJSON<number>('autoImportAt') ?? 0;
+    if (!force && Date.now() - last < 20 * 60_000) return;
+    saveJSON('autoImportAt', Date.now());
+    const seenList = loadJSON<string[]>('seenOnline');
+    const seen = new Set(seenList ?? []);
+    let added = 0;
+    for (const [src, user] of users) {
+      try {
+        const page = await fetchGames(src, user);
+        // Premier passage : on ne remonte que les 3 dernières parties.
+        const news = freshGames(page.games, seen, seenList ? 10 : 3);
+        for (const g of page.games) seen.add(g.id);
+        for (const g of news.reverse()) {
+          try {
+            this.rememberGame(Game.fromPgn(g.pgn), g.userColor, g.date, true);
+            added++;
+          } catch {
+            /* partie illisible : ignorée */
+          }
+        }
+      } catch {
+        /* hors ligne ou pseudo inconnu : on réessaiera plus tard */
+      }
+    }
+    saveJSON('seenOnline', [...seen].slice(-600));
+    if (force) this.toast(added ? `${added} nouvelle${added > 1 ? 's' : ''} partie${added > 1 ? 's' : ''} récupérée${added > 1 ? 's' : ''}.` : 'Pas de nouvelle partie.');
+    else if (added) this.toast(`${added} nouvelle${added > 1 ? 's' : ''} partie${added > 1 ? 's' : ''} importée${added > 1 ? 's' : ''}.`);
+    if (added && (this.view === 'home' || this.view === 'progress')) this.renderPage();
+  }
+
+  /** Mémorise la partie ouverte dans l'historique. */
+  private rememberGame(g: Game, side: Color | null, played?: number, fresh = false): void {
+    const e = recentOf(g, side, this.recent.find(r => r.id === gameId(g)));
+    if (!e) return;
+    if (played) e.played = played;
+    if (fresh) e.fresh = true;
+    this.recent = upsertRecent(this.recent, e);
     saveJSON('recent', this.recent);
   }
 
-  private rememberAccuracy(w: number | null, b: number | null): void {
+  /** Précisions des deux camps et bilan détaillé de ton camp (page Progression). */
+  private rememberStats(sum: Record<Color, SideSummary>, moves: Array<ReviewMove & { node: MoveNode }>): void {
     const r = this.recent.find(x => x.id === gameId(this.game));
-    if (!r || (r.acc && r.acc[0] === w && r.acc[1] === b)) return;
+    if (!r) return;
+    const w = sum.white.accuracy;
+    const b = sum.black.accuracy;
+    const side = r.side ?? this.mySide;
+    if (r.acc && r.acc[0] === w && r.acc[1] === b && (!side || r.st)) return;
     r.acc = [w, b];
+    if (side) {
+      r.side = side;
+      const fens = this.game.line().map(n => n.fen).reverse();
+      const opening = this.book ? findOpening(this.book, fens)?.name : undefined;
+      r.st = gameStat(
+        moves.map(m => ({ mover: m.mover, quality: m.quality, ply: m.node.ply, fenBefore: m.node.parent!.fen })),
+        side,
+        sum[side].accuracy,
+        sum[side].elo,
+        opening,
+      );
+    }
+    delete r.fresh;
     saveJSON('recent', this.recent);
   }
 
@@ -969,8 +1080,8 @@ export class App {
     const prev = this.mode;
     this.mode = mode;
     document.body.dataset.mode = mode;
-    for (const b of document.querySelectorAll<HTMLElement>('.tabs button'))
-      b.setAttribute('aria-selected', String(b.dataset.mode === mode));
+    const ml = document.getElementById('mode-label');
+    if (ml) ml.textContent = mode === 'setup' ? 'Placer les pièces' : mode === 'play' ? 'Partie contre Stockfish' : '';
     if (mode === 'setup' && prev !== 'setup') {
       this.setup = fenToSetup(this.game.fen);
       this.setup.ep = null;
@@ -1155,8 +1266,8 @@ export class App {
             ? `<button class="icon-btn" data-action="arrows" aria-label="Flèches" aria-pressed="${this.s.arrows}">${this.s.arrows ? icons.arrows : icons.arrowsOff}</button>`
             : ''
         }
-        <button class="icon-btn" data-action="io" aria-label="FEN / PGN">${icons.share}</button>
-        <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>`}
+        <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>
+        <button class="icon-btn" data-action="more" aria-label="Plus d’outils">${icons.more}</button>`}
       </div>
       <div class="tb-nav">
         <button class="icon-btn tb-end" data-action="first" aria-label="Début" ${canBack ? '' : 'disabled'}>${icons.first}</button>
@@ -1669,7 +1780,7 @@ export class App {
     }
     const rated = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
     const sum = summarize(moves, { white: rated(this.game.headers.WhiteElo), black: rated(this.game.headers.BlackElo) });
-    this.rememberAccuracy(sum.white.accuracy, sum.black.accuracy);
+    this.rememberStats(sum, moves);
     this.harvestFaults(moves);
     this.markActive();
     const h = this.game.headers;
@@ -3185,6 +3296,7 @@ export class App {
 
   private openSettings(): void {
     const d = $<HTMLDialogElement>('#settings-dialog');
+    const advOpen = d.open && !!d.querySelector<HTMLDetailsElement>('details.adv')?.open;
     const s = this.s;
     const l = this.loaded;
     const iso = this.device.isolated;
@@ -3199,32 +3311,6 @@ export class App {
       <form method="dialog" class="sheet">
         <header><h2>Réglages</h2><button class="icon-btn" value="close" aria-label="Fermer">${icons.close}</button></header>
         <section>
-          <h3>Moteur</h3>
-          ${seg('pref', s.enginePref!, [
-            ['lite', 'Lite (rapide)'],
-            ['full', 'Complète (max)'],
-          ])}
-          <p class="muted">En cours : <strong>${l ? esc(FLAVOR_LABEL[l.flavor]) : esc(this.engineStatus)}</strong>${
-            l ? ` · ${l.threads} thread${l.threads > 1 ? 's' : ''}` : ''
-          }<br>${esc(l?.name ?? '')}<br>Isolation cross-origin : ${iso ? 'oui ✓' : 'non (1 thread)'} · ${
-            this.device.cores
-          } cœurs${this.device.memoryGb ? ` · ${this.device.memoryGb} Go` : ''}</p>
-          <label class="row"><span class="lbl">Mémoire (Hash)</span>
-            <select id="set-hash">${hashOpts.map(h => `<option value="${h}" ${h === s.hash ? 'selected' : ''}>${h} Mo</option>`).join('')}</select></label>
-          <div class="row wrap"><span class="lbl">Analyse</span>
-            ${seg('limit', s.limitMode, [
-              ['infinite', 'Infinie'],
-              ['depth', 'Profondeur'],
-              ['time', 'Temps'],
-            ])}</div>
-          <label class="row" ${s.limitMode === 'depth' ? '' : 'hidden'}><span class="lbl">Profondeur</span>
-            <input type="number" id="set-depth" min="1" max="99" value="${s.depth}" inputmode="numeric"></label>
-          <label class="row" ${s.limitMode === 'time' ? '' : 'hidden'}><span class="lbl">Secondes</span>
-            <input type="number" id="set-seconds" min="0.1" max="600" step="0.5" value="${s.seconds}" inputmode="decimal"></label>
-          <label class="row"><span class="lbl">Lignes (MultiPV)</span>
-            <select id="set-multipv">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.multipv ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        </section>
-        <section>
           <h3>Affichage</h3>
           <div class="row"><span class="lbl">Flèches</span>${seg('set-arrows', String(s.arrows), [
             ['true', 'Oui'],
@@ -3238,12 +3324,6 @@ export class App {
             ['fr', 'Cavalier = C'],
             ['en', 'Knight = N'],
           ])}</div>
-          <div class="row"><span class="lbl">Analyse de partie</span>${seg('review-speed', s.reviewSpeed, [
-            ['fast', 'Rapide'],
-            ['precise', 'Précise'],
-            ['max', 'Max'],
-          ])}</div>
-          <p class="muted small">Même budget pour chaque position, réparti sur ${poolSize(this.device)} moteur${poolSize(this.device) > 1 ? 's' : ''} en parallèle : Rapide 250 000 positions examinées, Précise 700 000 (proche de Lichess), Max 2,5 millions. Les coups de théorie sont évalués très vite.</p>
           <div class="row"><span class="lbl">Explication des coups</span>${seg('coach', String(s.coach), [
             ['true', 'Oui'],
             ['false', 'Non'],
@@ -3255,23 +3335,6 @@ export class App {
                 ${coachAvatar(id, 64)}<b>${COACHES[id].name}</b><small>${COACHES[id].style}</small></button>`,
             )
             .join('')}</div>
-          <div class="row"><span class="lbl">Barème des coups</span>${seg('scale', s.scale, [
-            ['chesscom', 'Chess.com'],
-            ['lichess', 'Lichess'],
-          ])}</div>
-          <div class="row"><span class="lbl">Ouvertures (base Lichess)</span>${seg('cloud-eval', String(s.cloudEval), [
-            ['true', 'Oui'],
-            ['false', 'Non'],
-          ])}</div>
-          <p class="muted small">Les positions d'ouverture déjà analysées très profondément par Lichess sont récupérées en ligne, sans calcul sur le téléphone.</p>
-          <label class="lbl" for="server-url">Serveur d'analyse</label>
-          <div class="games-search">
-            <input id="server-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false"
-              placeholder="https://… (vide = sur l'appareil)" value="${esc(s.serverUrl)}">
-            <button class="btn" type="button" data-action="server-test">Tester</button>
-          </div>
-          <p class="muted small" id="server-status">Avec un serveur (Stockfish natif sur plusieurs cœurs), la partie est analysée plus vite et plus profondément. Sans serveur ou s'il ne répond pas, le téléphone prend le relais.</p>
-          <p class="muted small">Chess.com : 10 catégories (Excellent, Très bien, Coup manqué…), seuils adaptés au niveau des joueurs. Lichess : seuils fixes, plus sévères sur les gaffes.</p>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
             ['false', 'Non'],
@@ -3300,7 +3363,99 @@ export class App {
             ['dark', 'Sombre'],
           ])}</div>
         </section>
+        <section>
+          <h3>Mes parties en ligne</h3>
+          <label class="row"><span class="lbl">Pseudo Chess.com</span>
+            <input id="set-cc-user" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="pseudo" value="${esc(s.chesscomUser)}"></label>
+          <label class="row"><span class="lbl">Pseudo Lichess</span>
+            <input id="set-li-user" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="pseudo" value="${esc(s.lichessUser)}"></label>
+          <div class="row"><span class="lbl">Import automatique</span>${seg('auto-import', String(s.autoImport), [
+            ['true', 'Oui'],
+            ['false', 'Non'],
+          ])}</div>
+          <p class="muted small">À l’ouverture de l’app, tes nouvelles parties sont ajoutées à « Ma progression ». Elles sont analysées quand tu les ouvres.</p>
+          <button class="btn wide" type="button" data-action="auto-import-now">${icons.download}<span>Récupérer maintenant</span></button>
+        </section>
+        <section>
+          <h3>Mes données</h3>
+          <p class="muted small">Tout (parties, progression, exercices, réglages) est enregistré sur cet appareil uniquement. Fais une sauvegarde pour ne rien perdre ou passer sur un autre téléphone.</p>
+          <div class="btn-row">
+            <button class="btn" type="button" data-action="backup-export">${icons.download}<span>Exporter</span></button>
+            <button class="btn" type="button" data-action="backup-import">${icons.paste2}<span>Importer</span></button>
+          </div>
+          <input type="file" id="backup-file" accept="application/json,.json" hidden>
+        </section>
+        <details class="adv" ${advOpen ? 'open' : ''}>
+          <summary>Avancé <small>moteur, analyse, serveur</small></summary>
+        <section>
+          <h3>Moteur</h3>
+          ${seg('pref', s.enginePref!, [
+            ['lite', 'Lite (rapide)'],
+            ['full', 'Complète (max)'],
+          ])}
+          <p class="muted">En cours : <strong>${l ? esc(FLAVOR_LABEL[l.flavor]) : esc(this.engineStatus)}</strong>${
+            l ? ` · ${l.threads} thread${l.threads > 1 ? 's' : ''}` : ''
+          }<br>${esc(l?.name ?? '')}<br>Isolation cross-origin : ${iso ? 'oui ✓' : 'non (1 thread)'} · ${
+            this.device.cores
+          } cœurs${this.device.memoryGb ? ` · ${this.device.memoryGb} Go` : ''}</p>
+          <label class="row"><span class="lbl">Mémoire (Hash)</span>
+            <select id="set-hash">${hashOpts.map(h => `<option value="${h}" ${h === s.hash ? 'selected' : ''}>${h} Mo</option>`).join('')}</select></label>
+          <div class="row wrap"><span class="lbl">Analyse</span>
+            ${seg('limit', s.limitMode, [
+              ['infinite', 'Infinie'],
+              ['depth', 'Profondeur'],
+              ['time', 'Temps'],
+            ])}</div>
+          <label class="row" ${s.limitMode === 'depth' ? '' : 'hidden'}><span class="lbl">Profondeur</span>
+            <input type="number" id="set-depth" min="1" max="99" value="${s.depth}" inputmode="numeric"></label>
+          <label class="row" ${s.limitMode === 'time' ? '' : 'hidden'}><span class="lbl">Secondes</span>
+            <input type="number" id="set-seconds" min="0.1" max="600" step="0.5" value="${s.seconds}" inputmode="decimal"></label>
+          <label class="row"><span class="lbl">Lignes (MultiPV)</span>
+            <select id="set-multipv">${[1, 2, 3, 4, 5].map(n => `<option ${n === s.multipv ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <div class="row"><span class="lbl">Analyse de partie</span>${seg('review-speed', s.reviewSpeed, [
+            ['fast', 'Rapide'],
+            ['precise', 'Précise'],
+            ['max', 'Max'],
+          ])}</div>
+          <p class="muted small">Même budget pour chaque position, réparti sur ${poolSize(this.device)} moteur${poolSize(this.device) > 1 ? 's' : ''} en parallèle : Rapide 250 000 positions examinées, Précise 700 000 (proche de Lichess), Max 2,5 millions. Les coups de théorie sont évalués très vite.</p>
+          <div class="row"><span class="lbl">Barème des coups</span>${seg('scale', s.scale, [
+            ['chesscom', 'Chess.com'],
+            ['lichess', 'Lichess'],
+          ])}</div>
+          <div class="row"><span class="lbl">Ouvertures (base Lichess)</span>${seg('cloud-eval', String(s.cloudEval), [
+            ['true', 'Oui'],
+            ['false', 'Non'],
+          ])}</div>
+          <p class="muted small">Les positions d'ouverture déjà analysées très profondément par Lichess sont récupérées en ligne, sans calcul sur le téléphone.</p>
+          <label class="lbl" for="server-url">Serveur d'analyse</label>
+          <div class="games-search">
+            <input id="server-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false"
+              placeholder="https://… (vide = sur l'appareil)" value="${esc(s.serverUrl)}">
+            <button class="btn" type="button" data-action="server-test">Tester</button>
+          </div>
+          <p class="muted small" id="server-status">Avec un serveur (Stockfish natif sur plusieurs cœurs), la partie est analysée plus vite et plus profondément. Sans serveur ou s'il ne répond pas, le téléphone prend le relais.</p>
+          <p class="muted small">Chess.com : 10 catégories (Excellent, Très bien, Coup manqué…), seuils adaptés au niveau des joueurs. Lichess : seuils fixes, plus sévères sur les gaffes.</p>
+        </section>
+        </details>
         <p class="muted small">Version de l’app : ${__APP_VERSION__}<br>Stockfish 19 (GPLv3) via stockfish.js · échiquier chessground · règles chess.js</p>
+      </form>`;
+    d.showModal();
+  }
+
+  /** Menu « Plus » de l'analyse : les outils moins fréquents. */
+  private openMore(): void {
+    const d = $<HTMLDialogElement>('#io-dialog');
+    const item = (action: string, icon: string, t: string, sub: string, c = 'var(--text)') =>
+      `<button class="hr" type="button" data-action="${action}" style="--tc:${c}"><span class="hr-ic">${icon}</span><span class="hr-txt"><b>${t}</b><small>${sub}</small></span>${icons.chevron}</button>`;
+    d.innerHTML = `
+      <form method="dialog" class="sheet">
+        <header><h2>Outils</h2><button class="icon-btn" value="close" aria-label="Fermer">${icons.close}</button></header>
+        <div class="card h-list menu-list">
+          ${item('go-setup', icons.start, 'Placer les pièces', 'Analyser une position précise', '#f2669b')}
+          ${item('go-play', icons.play, 'Jouer contre Stockfish', 'Au niveau que tu veux', '#12b5a0')}
+          ${item('io', icons.share, 'Partager · FEN · PGN', 'Lien, copier, coller', '#5468ff')}
+          ${item('games', icons.download, 'Importer une partie', 'Chess.com, Lichess ou PGN', '#ff7a45')}
+        </div>
       </form>`;
     d.showModal();
   }
@@ -3530,6 +3685,14 @@ export class App {
   }
 
   private onClick(e: Event): void {
+    const pt = (e.target as Element).closest?.('.pg-pt');
+    if (pt) {
+      for (const q of document.querySelectorAll('.pg-pt.on')) q.classList.remove('on');
+      pt.classList.add('on');
+      const tip = document.getElementById('pg-tip');
+      if (tip) tip.textContent = pt.getAttribute('data-tip') ?? '';
+      return;
+    }
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
     if (!el) return;
     const a = el.dataset.action!;
@@ -3588,9 +3751,46 @@ export class App {
         break;
       case 'drill-next': {
         const dr = this.drill;
-        if (dr) this.nextFault(dr.queue, dr.done + 1);
+        if (dr?.kind === 'theme') void this.startTheme(dr.id);
+        else if (dr) this.nextFault(dr.queue, dr.done + 1);
         break;
       }
+      case 'themes':
+        this.setView('train');
+        document.getElementById('themes')?.scrollIntoView({ block: 'start' });
+        break;
+      case 'auto-import':
+        s.autoImport = v === 'true';
+        this.save();
+        this.markSeg(el);
+        break;
+      case 'auto-import-now':
+        void this.autoImport(true);
+        break;
+      case 'backup-export': {
+        const blob = new Blob([JSON.stringify(exportData(), null, 1)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = backupName();
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        this.toast('Sauvegarde téléchargée.');
+        break;
+      }
+      case 'backup-import':
+        $<HTMLInputElement>('#backup-file').click();
+        break;
+      case 'theme-start':
+        void this.startTheme(v!);
+        break;
+      case 'theme-level':
+        this.themeLevel = v as ThemeLevel;
+        saveJSON('themeLevel', this.themeLevel);
+        this.renderPage();
+        break;
       case 'drill-exit':
         this.exitDrill();
         break;
@@ -3626,7 +3826,11 @@ export class App {
         document.body.classList.toggle('show-engine', this.showEngine);
         this.renderControls();
         break;
+      case 'more':
+        this.openMore();
+        break;
       case 'go-play':
+        $<HTMLDialogElement>('#io-dialog').close();
         if (this.match) this.setMode('analysis');
         this.setView('analysis');
         if (this.mode !== 'play') this.setMode('play');
@@ -3690,6 +3894,7 @@ export class App {
         this.setView('train');
         break;
       case 'go-setup':
+        $<HTMLDialogElement>('#io-dialog').close();
         this.setView('analysis');
         if (this.mode !== 'setup') this.setMode('setup');
         break;
@@ -3715,6 +3920,7 @@ export class App {
         this.openSettings();
         break;
       case 'games':
+        $<HTMLDialogElement>('#io-dialog').close();
         this.openGames();
         break;
       case 'close-dialog':
@@ -4170,6 +4376,26 @@ export class App {
         this.save();
         this.analyse();
         break;
+      case 'set-cc-user':
+      case 'set-li-user':
+        if (t.id === 'set-cc-user') s.chesscomUser = t.value.trim();
+        else s.lichessUser = t.value.trim();
+        this.save();
+        break;
+      case 'backup-file': {
+        const f = t.files?.[0];
+        if (!f) break;
+        void f.text().then(txt => {
+          try {
+            const n = importData(txt);
+            this.toast(`${n} éléments restaurés. Redémarrage…`);
+            setTimeout(() => location.reload(), 900);
+          } catch (err) {
+            this.toast((err as Error).message);
+          }
+        });
+        break;
+      }
       case 'server-url':
         s.serverUrl = t.value.trim().replace(/\/+$/, '');
         this.save();

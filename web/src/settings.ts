@@ -41,6 +41,8 @@ export interface Settings {
   chesscomUser: string;
   lichessUser: string;
   gamesSource: 'chesscom' | 'lichess' | 'text';
+  /** Récupérer tes dernières parties en ligne à l'ouverture de l'app. */
+  autoImport: boolean;
   /** Version du schéma des réglages (migrations). */
   v: number;
 }
@@ -74,6 +76,7 @@ export const DEFAULTS: Settings = {
   chesscomUser: '',
   lichessUser: '',
   gamesSource: 'chesscom',
+  autoImport: true,
   v: 4,
 };
 
