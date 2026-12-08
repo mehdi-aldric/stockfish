@@ -1,5 +1,5 @@
 import { QUALITY_INFO, type Quality } from '../chess/quality';
-import { COACHES, type CoachId } from './coaches';
+import { COACHES, type CoachId, coachFace } from './coaches';
 
 export interface ShareData {
   white: string;
@@ -88,6 +88,15 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, maxLines
     return keep;
   }
   return lines;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise(r => {
+    const im = new Image();
+    im.onload = () => r(im);
+    im.onerror = () => r(null);
+    im.src = src;
+  });
 }
 
 const accTxt = (a: number | null) => (a === null ? '–' : a.toFixed(1).replace('.', ','));
@@ -244,14 +253,15 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
   roundRect(ctx, P + 120, y, W - 2 * P - 120, bh, 36);
   ctx.fillStyle = 'rgba(255,255,255,0.1)';
   ctx.fill();
-  roundRect(ctx, P, y, 96, 96, 34);
-  ctx.fillStyle = coach.color;
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `900 50px ${DISPLAY}`;
-  ctx.textAlign = 'center';
-  ctx.fillText(coach.name[0], P + 48, y + 50);
-  ctx.textAlign = 'left';
+  const face = await loadImage(coachFace(d.coach));
+  if (face) ctx.drawImage(face, P - 10, y - 10, 120, 120);
+  else {
+    ctx.fillStyle = coach.color;
+    ctx.font = `900 50px ${DISPLAY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(coach.name[0], P + 48, y + 50);
+    ctx.textAlign = 'left';
+  }
   ctx.font = `700 24px ${BODY}`;
   ctx.fillStyle = '#9fc0de';
   ctx.fillText(`Coach ${coach.name}`, P + 156, y + 44);

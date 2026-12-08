@@ -10,6 +10,9 @@ export const COACHES: Record<CoachId, { name: string; color: string; style: stri
 
 export const coachLabel = (id: CoachId) => `Coach ${COACHES[id].name}`;
 
-/** Avatar provisoire (monogramme) en attendant les visages. */
+/** Portrait détouré (tête et buste, fond transparent), 256 × 256. */
+export const coachFace = (id: CoachId) => `/coaches/${id}.webp`;
+
+/** Avatar : le portrait, sans fond. */
 export const coachAvatar = (id: CoachId, size = 36) =>
-  `<span class="avatar" style="--ac:${COACHES[id].color};--as:${size}px" aria-hidden="true">${COACHES[id].name[0]}</span>`;
+  `<span class="avatar" style="--ac:${COACHES[id].color};--as:${size}px" aria-hidden="true"><img src="${coachFace(id)}" alt="" width="${size}" height="${size}" decoding="async"></span>`;

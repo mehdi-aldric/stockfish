@@ -2913,12 +2913,13 @@ export class App {
             ['true', 'Oui'],
             ['false', 'Non'],
           ])}</div>
-          <div class="row wrap"><span class="lbl">Coach</span>${seg(
-            'coach-id',
-            s.coachId,
-            (Object.keys(COACHES) as CoachId[]).map(id => [id, COACHES[id].name]),
-          )}</div>
-          <p class="muted small">${coachLabel(s.coachId)} : ${COACHES[s.coachId].style.toLowerCase()}. Les visages arrivent bientôt.</p>
+          <div class="lbl coach-pick-lbl">Ton coach</div>
+          <div class="coach-pick" role="group" aria-label="Coach">${(['charlotte', 'yassir', 'henri', 'william'] as CoachId[])
+            .map(
+              id => `<button data-action="coach-id" data-v="${id}" aria-pressed="${s.coachId === id}" style="--ac:${COACHES[id].color}">
+                ${coachAvatar(id, 64)}<b>${COACHES[id].name}</b><small>${COACHES[id].style}</small></button>`,
+            )
+            .join('')}</div>
           <div class="row"><span class="lbl">Barème des coups</span>${seg('scale', s.scale, [
             ['chesscom', 'Chess.com'],
             ['lichess', 'Lichess'],
@@ -3366,6 +3367,8 @@ export class App {
         this.save();
         this.markSeg(el);
         this.renderCoach();
+        this.renderSummary();
+        if (!this.drill) this.renderPage();
         break;
       case 'coach':
         e.preventDefault();

@@ -41,7 +41,7 @@
 
 ## Coachs
 - Toujours nommés avec « Coach » : **Coach Yassir** (orange `#FF7A45`, tactique, direct), **Coach Henri** (turquoise `#12B5A0`, classique, posé), **Coach William** (indigo `#5468FF`, les chiffres), **Coach Charlotte** (rose `#F2669B`, pédagogue, bienveillante).
-- Avatar en carré arrondi ; monogramme en attendant les visages.
+- Avatar : portrait détouré (tête et buste), sans fond, fichiers `public/coaches/*.webp` (256 px, ~12 Ko).
 - L'analyse est la même pour tous ; seul le ton des phrases change. Phrases présentées en bulle.
 
 ## Structure (4 onglets, une question chacun)
@@ -83,3 +83,4 @@
 | 2026-12-08 | Navigation précédent / suivant à droite, sous le pouce | Retour utilisateur : flèches trop à gauche |
 | 2026-12-08 | Exercices sur un échiquier à part, sans moteur | Solution connue (meilleur coup de la revue, problème Lichess) ; n'abîme pas la partie en cours |
 | 2026-12-08 | Défi du jour : problème du jour de Lichess | Base libre (CC0), API publique ouverte aux navigateurs ; pas de contenu à créer |
+| 2026-12-08 | Visages des coachs détourés, sans fond | Choix du produit : portraits fournis, tête et buste gardés |
