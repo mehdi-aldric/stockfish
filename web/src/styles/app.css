@@ -3774,3 +3774,319 @@ body.matching #varbar {
     animation: none;
   }
 }
+
+/* ═════════════ v5 : Accueil en vignettes, onglets plus grands ═════════════ */
+:root {
+  --tabbar: 64px;
+  --edge: color-mix(in srgb, var(--text) 13%, var(--border));
+}
+/* Damier discret derrière le haut de l'Accueil */
+body[data-view='home']::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 470px;
+  z-index: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--text) 4.5%, transparent) 0 25%, transparent 0 50%) 0 0 / 44px 44px;
+  -webkit-mask: linear-gradient(#000 15%, transparent);
+  mask: linear-gradient(#000 15%, transparent);
+}
+body[data-view='home'] .topbar {
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+body[data-view='home'] .page {
+  position: relative;
+  z-index: 1;
+  gap: 14px;
+}
+body[data-view='home'] #games-btn {
+  display: none;
+}
+/* Série dans la barre du haut (Accueil seulement) */
+.streak-chip {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  height: 34px;
+  padding: 0 11px 0 8px;
+  margin-right: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 800 15px var(--font-data);
+}
+.streak-chip svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.streak-chip.today {
+  color: #f59e0b;
+}
+.streak-chip.today b {
+  color: var(--text);
+}
+body[data-view='home'] .streak-chip {
+  display: inline-flex;
+}
+.greet {
+  padding: 4px 4px 0;
+}
+.greet small {
+  font: 700 12px var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.greet h1 {
+  margin: 4px 0 0;
+  font: 900 31px/1.06 var(--font-display);
+  letter-spacing: -0.025em;
+}
+/* Relief : bord inférieur plus épais, s'enfonce au toucher */
+.h-act,
+.hc,
+.ht,
+.ring-face {
+  transition: transform 0.12s var(--ease-out), box-shadow 0.12s var(--ease-out);
+}
+.h-act,
+.hc,
+.ht {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 4px 0 var(--edge);
+}
+.h-act:active,
+.hc:active,
+.ht:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--edge);
+}
+.h-acts {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 10px;
+}
+.h-act {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 92px;
+  padding: 14px;
+  border-radius: 22px;
+  font: 800 16px/1.15 var(--font-body);
+  text-align: left;
+}
+.h-act svg {
+  width: 24px;
+  height: 24px;
+}
+.h-act.ink {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 55%, var(--bg));
+}
+.h-act.ink:active {
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 55%, var(--bg));
+}
+/* Carrousel de vignettes */
+.h-car {
+  display: flex;
+  gap: 12px;
+  margin: 0 -14px;
+  padding: 2px 14px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.h-car::-webkit-scrollbar {
+  display: none;
+}
+.hc {
+  flex: none;
+  width: min(46vw, 210px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 10px 12px;
+  border-radius: 22px;
+  text-align: left;
+  scroll-snap-align: start;
+}
+.hc .mini-board {
+  margin-bottom: 8px;
+}
+.hc small {
+  font: 700 10.5px var(--font-body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hc b {
+  font: 800 15.5px/1.2 var(--font-display);
+}
+.hc-sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+.hc-acc {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.hc-acc em {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font: 700 13px var(--font-data);
+  font-style: normal;
+}
+.hc-acc em.me {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.mini-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.mini-board i {
+  position: relative;
+  background: var(--sq-light);
+}
+.mini-board i.d {
+  background: var(--sq-dark);
+}
+.mini-board i.hl::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(255 214 64 / 0.45);
+}
+.mini-board img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+/* Coachs en ronds */
+.rings {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.ring {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 800 14px var(--font-display);
+}
+.ring-face {
+  width: min(19vw, 78px);
+  aspect-ratio: 1;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--ac);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--ac) 50%, var(--bg));
+}
+.ring:active .ring-face {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ac) 50%, var(--bg));
+}
+.ring-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 3px solid var(--bg);
+  background: color-mix(in srgb, var(--ac) 20%, var(--surface-2));
+  object-fit: cover;
+  object-position: top;
+}
+.ring b {
+  margin-top: 4px;
+}
+.ring em {
+  font: 700 11.5px var(--font-data);
+  font-style: normal;
+  color: var(--muted);
+}
+/* Tuiles */
+.h-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 6px;
+}
+.ht {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 14px;
+  border-radius: 22px;
+  text-align: left;
+}
+.ht-ic {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 8px;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--tc) 18%, var(--surface));
+  color: var(--tc);
+}
+.ht-ic svg {
+  width: 24px;
+  height: 24px;
+}
+.ht b {
+  font: 800 16px var(--font-display);
+}
+.ht small {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+/* Onglets du bas : plus grands */
+.tabbar button {
+  gap: 4px;
+  font-size: 12.5px;
+}
+.tabbar .tb-ic {
+  width: 60px;
+  height: 34px;
+}
+.tabbar svg {
+  width: 25px;
+  height: 25px;
+}
+.tabbar button[aria-current] .tb-ic {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .h-act,
+  .hc,
+  .ht,
+  .ring-face {
+    transition: none;
+  }
+}
