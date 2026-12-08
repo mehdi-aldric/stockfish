@@ -25,7 +25,11 @@ export type BanterKey =
   | 'botWin'
   | 'userWin'
   | 'draw'
-  | 'resign';
+  | 'resign'
+  | 'drawAccept'
+  | 'drawDecline'
+  | 'drawEarly'
+  | 'drawTooSoon';
 
 export interface BanterCtx {
   /** Coup du coach (SAN). */
@@ -128,6 +132,22 @@ const LINES: Record<CoachId, Record<BanterKey, Line[]>> = {
       'Tu abandonnes ? D’accord, mais tu reviens vite, hein ! Tu jouais bien.',
       'Pas grave ! Une partie de perdue, dix de retrouvées.',
     ],
+    drawAccept: [
+      'Nulle ? Avec plaisir ! On a toutes les deux bien joué, c’est parfait.',
+      'D’accord pour la nulle ! Un partage tout doux, comme un goûter.',
+    ],
+    drawDecline: [
+      'Oh, c’est gentil, mais j’ai envie de continuer encore un peu ! On s’amuse trop.',
+      'Pas tout de suite ! Je crois que j’ai encore une petite chance… mais merci d’avoir proposé !',
+    ],
+    drawEarly: [
+      'Déjà ? On vient à peine de commencer ! Jouons encore un peu, d’accord ?',
+      'Hihi, il est trop tôt pour se serrer la main. Allez, encore quelques coups !',
+    ],
+    drawTooSoon: [
+      'Tu viens déjà de me le proposer ! Laisse-moi réfléchir un peu, promis je ne fuis pas.',
+      'Encore ? Tu as hâte, hein ! Jouons quelques coups, et on en reparle.',
+    ],
   },
 
   yassir: {
@@ -220,6 +240,22 @@ const LINES: Record<CoachId, Record<BanterKey, Line[]>> = {
     resign: [
       'Tu quittes le terrain avant la fin ? Allez, reviens vite, on rejoue !',
       'Abandon ? T’as eu peur de ma remontée, avoue.',
+    ],
+    drawAccept: [
+      'Ok, match nul ! On se serre la main comme à la fin d’un derby.',
+      'Nulle acceptée. Partage des points, chacun rentre au vestiaire.',
+    ],
+    drawDecline: [
+      'Nulle ? Non non, je joue pour la gagne, moi !',
+      'Tu veux arrêter le match à la 70e ? Pas question, je sens le but venir.',
+    ],
+    drawEarly: [
+      'On n’a même pas fini l’échauffement, et tu veux déjà le nul ?',
+      'Le match vient de commencer ! Personne ne signe le nul au coup d’envoi.',
+    ],
+    drawTooSoon: [
+      'Tu redemandes déjà ? L’arbitre a dit non, on joue !',
+      'Ça fait deux fois en deux minutes. Allez, on joue au ballon.',
     ],
   },
 
@@ -314,6 +350,22 @@ const LINES: Record<CoachId, Record<BanterKey, Line[]>> = {
       'Tu abandonnes ? Sage décision. Respect quand même.',
       'Abandon accepté. Tu as eu raison, je t’assure.',
     ],
+    drawAccept: [
+      'Bon… nulle. Considère ça comme un cadeau de ma part.',
+      'J’accepte. Tu peux dire à tout le monde que tu as fait nulle contre moi, ça va te faire de la pub.',
+    ],
+    drawDecline: [
+      'Nulle ? Avec moi ? Non merci, je joue pour gagner.',
+      'Refusé. Je ne fais pas nulle quand je suis mieux. Et je suis toujours mieux.',
+    ],
+    drawEarly: [
+      'Déjà ? Tu as peur ou quoi ? On vient de commencer.',
+      'Une nulle à ce stade, c’est avouer que tu as peur. Joue, on verra.',
+    ],
+    drawTooSoon: [
+      'Tu insistes ? La réponse ne va pas changer en deux coups.',
+      'Encore ? J’admire la persévérance. Toujours non.',
+    ],
   },
 
   henri: {
@@ -406,6 +458,22 @@ const LINES: Record<CoachId, Record<BanterKey, Line[]>> = {
     resign: [
       'Vous abandonnez ? C’était sage. On en refait une, tranquillement ?',
       'Très bien. La prochaine sera la bonne, peut-être.',
+    ],
+    drawAccept: [
+      'Nulle. Volontiers. Une partie équilibrée, c’est agréable aussi.',
+      'J’accepte. Sans regret. On a bien joué, tous les deux.',
+    ],
+    drawDecline: [
+      'Merci, mais non. Je préfère continuer, tranquillement.',
+      'Non, pas encore. Il reste des choses à jouer, à mon avis.',
+    ],
+    drawEarly: [
+      'Si tôt ? Prenons notre temps. Rien ne presse.',
+      'Il est un peu tôt pour en parler. Jouons d’abord.',
+    ],
+    drawTooSoon: [
+      'Vous venez de me le demander. Laissez passer quelques coups.',
+      'Toujours la même réponse. Ce n’est pas grave, on continue.',
     ],
   },
 };

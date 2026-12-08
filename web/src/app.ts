@@ -73,6 +73,8 @@ import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardSty
 type Mode = 'analysis' | 'setup' | 'play';
 /** Onglets de l'app : une question par écran (voir docs/DESIGN.md). */
 type View = 'home' | 'review' | 'analysis' | 'train';
+/** Éval maximale (cp, point de vue du coach) sous laquelle il accepte la nulle. */
+const DRAW_ACCEPT: Record<CoachId, number> = { charlotte: 150, yassir: 0, william: -200, henri: -60 };
 const MATCH_PERSONA: Record<CoachId, string> = {
   charlotte: 'Débutante, toujours de bonne humeur',
   yassir: 'Fan de foot, gentil mais taquin',
@@ -191,6 +193,10 @@ export class App {
     lastEval: number | null;
     text: string;
     over: 'win' | 'loss' | 'draw' | null;
+    /** Raison de la fin quand les règles ne la donnent pas (abandon, nulle acceptée). */
+    reason?: string;
+    /** Demi-coup de la dernière proposition de nulle. */
+    lastOffer?: number;
   } | null = null;
   private matchColor: 'white' | 'black' | 'random' = loadJSON<'white' | 'black' | 'random'>('matchColor') ?? 'random';
   private matchVoice = loadJSON<boolean>('matchVoice') ?? false;
@@ -1136,6 +1142,7 @@ export class App {
         ${
           live
             ? `<button class="icon-btn" data-action="takeback" aria-label="Reprendre le coup">${icons.undo}</button>
+        <button class="icon-btn draw-btn" data-action="match-draw" aria-label="Proposer la nulle">½</button>
         <button class="icon-btn" data-action="match-resign" aria-label="Abandonner">${icons.flag}</button>`
             : `<button class="icon-btn" data-action="match-again" aria-label="Revanche">${icons.restart}</button>`
         }`;
@@ -2185,12 +2192,14 @@ export class App {
   }
 
   /** Fin de partie : score, réplique finale. */
-  private matchOver(resign?: 'resign'): void {
+  private matchOver(how?: 'resign' | 'agreed'): void {
+    const resign = how === 'resign';
     const m = this.match;
     if (!m || m.over) return;
     const chess = this.game.chess();
     let res: 'win' | 'loss' | 'draw';
     if (resign) res = 'loss';
+    else if (how === 'agreed') res = 'draw';
     else if (chess.isCheckmate()) res = (chess.turn() === 'w' ? 'black' : 'white') === m.color ? 'win' : 'loss';
     else res = 'draw';
     m.over = res;
@@ -2202,7 +2211,9 @@ export class App {
     this.thinking = false;
     this.renderPanel();
     this.renderControls();
-    this.matchSay(resign ? 'resign' : res === 'win' ? 'userWin' : res === 'loss' ? 'botWin' : 'draw');
+    if (resign) m.reason = 'Abandon';
+    if (how === 'agreed') m.reason = 'Nulle par accord mutuel';
+    this.matchSay(resign ? 'resign' : how === 'agreed' ? 'drawAccept' : res === 'win' ? 'userWin' : res === 'loss' ? 'botWin' : 'draw');
     this.syncBoard();
   }
 
@@ -2218,7 +2229,7 @@ export class App {
       <form method="dialog" class="sheet end-sheet match-end" style="--ac:${c.color}">
         ${coachAvatar(m.coach, 88)}
         <h2>${title}</h2>
-        ${this.gameStatus() ? `<p class="muted">${esc(this.gameStatus())}</p>` : ''}
+        ${m.reason || this.gameStatus() ? `<p class="muted">${esc(m.reason || this.gameStatus())}</p>` : ''}
         <p class="match-quote">« ${esc(m.text)} »</p>
         <p class="muted">Contre ${c.name} : ${r.w} victoire${r.w > 1 ? 's' : ''} · ${r.d} nulle${r.d > 1 ? 's' : ''} · ${r.l} défaite${r.l > 1 ? 's' : ''}</p>
         <button class="btn primary big" type="button" data-action="match-again">${icons.restart}<span>Revanche</span></button>
@@ -3638,6 +3649,30 @@ export class App {
         else stopSpeaking();
         this.renderMatch();
         break;
+      case 'match-draw': {
+        const m = this.match;
+        if (!m || m.over) break;
+        if (this.thinking) {
+          this.toast(`${COACHES[m.coach].name} réfléchit…`);
+          break;
+        }
+        const ply = this.game.ply;
+        if (ply < 10) {
+          this.matchSay('drawEarly');
+          break;
+        }
+        if (m.lastOffer !== undefined && ply - m.lastOffer < 6) {
+          this.matchSay('drawTooSoon');
+          break;
+        }
+        m.lastOffer = ply;
+        // Le coach accepte si sa position (son point de vue) n'est pas assez bonne à son goût.
+        if ((m.lastEval ?? 0) <= DRAW_ACCEPT[m.coach]) {
+          this.matchOver('agreed');
+          this.showMatchEnd();
+        } else this.matchSay('drawDecline');
+        break;
+      }
       case 'match-resign':
         if (!this.match || this.match.over) break;
         this.matchOver('resign');

@@ -4372,3 +4372,6 @@ body[data-mode='setup'] .cap-bar {
 .cap-bar.drill-cap:empty {
   visibility: hidden;
 }
+.draw-btn {
+  font: 800 19px var(--font-data);
+}
