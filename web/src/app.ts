@@ -40,6 +40,7 @@ import { type Settings, loadJSON, loadSettings, saveJSON, saveSettings } from '.
 import { type GraphPoint, graphSvg, pointAt } from './ui/graph';
 import { type Cursor, type OnlineGame, SOURCE_LABEL, SourceError, fetchGames, fetchMore } from './online/sources';
 import { type ReviewMove, summarize } from './chess/review';
+import { ReviewPool, poolSize } from './engine/pool';
 import { icons } from './ui/icons';
 import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
 import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardStyle, pieceUrl } from './ui/themes';
@@ -65,20 +66,26 @@ const ROLE_NAMES: Record<Role, string> = {
   pawn: 'pion',
 };
 const pieceHtml = (p: Piece) => `<span class="cg-wrap mini"><piece class="${p.color} ${p.role}"></piece></span>`;
+/** Évaluation issue de l'analyse de partie : niveau de budget et ligne principale. */
+type RevEval = PositionEval & { tier: number; pv?: string[] };
 /** Clé d'évaluation : position + trait + roques + en passant (sans compteurs). */
 const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 /** Profondeur minimale pour juger un coup. */
 const MIN_Q_DEPTH = 10;
-/** Limites de l'analyse de toute la partie (par position). */
+/**
+ * Budget de l'analyse de partie, identique pour chaque position (comme Lichess,
+ * qui donne un nombre fixe de nœuds) : les évaluations restent comparables
+ * entre elles. Un plafond de temps protège les appareils lents.
+ */
 const REVIEW_GO = {
-  fast: 'depth 14 movetime 800',
-  precise: 'depth 16 movetime 1500',
-  max: 'depth 20 movetime 5000',
+  fast: 'nodes 250000 movetime 2500',
+  precise: 'nodes 700000 movetime 5000',
+  max: 'nodes 2500000 movetime 15000',
 } as const;
-/** Profondeur en dessous de laquelle une position est (ré)analysée par la revue. */
-const REVIEW_MIN_DEPTH = { fast: 12, precise: 14, max: 18 } as const;
+/** Niveau de budget : une position analysée à un niveau suffit pour les niveaux inférieurs. */
+const REVIEW_TIER = { fast: 1, precise: 2, max: 3 } as const;
 /** Positions de théorie (base d'ouvertures) : évaluation rapide suffisante. */
-const REVIEW_GO_BOOK = 'depth 10 movetime 300';
+const REVIEW_GO_BOOK = 'nodes 80000 movetime 1000';
 /** Centipions bornés à ±1000 (mat = ±1000), point de vue des Blancs. */
 const cpOf = (s: Score) => (s.type === 'mate' ? (s.value >= 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, s.value)));
 const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'inaccuracy', 'mistake', 'blunder'];
@@ -128,7 +135,10 @@ export class App {
   private evals = new Map<string, PositionEval>();
   private evalsSaveTimer = 0;
   /** Analyse de toute la partie en cours. */
-  private review: { done: number; total: number } | null = null;
+  private review: { done: number; total: number; pool: ReviewPool | null; inFlight: Set<string> } | null = null;
+  /** Évaluations de l'analyse de partie (budget uniforme), séparées de l'analyse en direct. */
+  private revEvals = new Map<string, RevEval>();
+  private revSaveTimer = 0;
   /** Case de la pièce conseillée par « Indice » (mode Jouer). */
   private hintSq: Key | null = null;
   /** Analyse de partie à lancer dès que le moteur est prêt. */
@@ -156,6 +166,8 @@ export class App {
     this.loadFromUrl();
     for (const [k, t, v, d, b] of loadJSON<Array<[string, 'cp' | 'mate', number, number, string]>>('evals') ?? [])
       this.evals.set(k, { score: { type: t, value: v }, depth: d, best: b || undefined });
+    for (const [k, t, v, d, b, tier, pv] of loadJSON<Array<[string, 'cp' | 'mate', number, number, string, number, string]>>('revEvals') ?? [])
+      this.revEvals.set(k, { score: { type: t, value: v }, depth: d, best: b || undefined, tier, pv: pv ? pv.split(' ') : [] });
     if (this.s.enginePref === null) this.s.enginePref = defaultPreference(this.device);
   }
 
@@ -382,7 +394,7 @@ export class App {
     this.hintSq = null;
     // L'analyse de partie ne tourne qu'en mode Analyse (sinon elle bloquerait Stockfish en mode Jouer).
     if (mode !== 'analysis') {
-      this.review = null;
+      this.endReview();
       this.pendingReview = false;
     }
     this.lines.clear();
@@ -583,7 +595,8 @@ export class App {
     const c = new Chess(fen);
     if (c.isCheckmate()) return { score: { type: 'mate', value: c.turn() === 'w' ? -1 : 1 }, depth: 99 };
     if (c.isDraw()) return { score: { type: 'cp', value: 0 }, depth: 99 };
-    return this.evals.get(evKey(fen));
+    // L'évaluation de la revue (budget uniforme) prime : le bilan compare des positions évaluées pareil.
+    return this.revEvals.get(evKey(fen)) ?? this.evals.get(evKey(fen));
   }
 
   private qualityOf(n: MoveNode): Quality | undefined {
@@ -684,8 +697,13 @@ export class App {
     this.afterPositionChange();
   }
 
-  /** Analyse chaque position de la ligne affichée (graphique + qualité des coups). */
-  private startReview(): void {
+  /**
+   * Analyse chaque position de la ligne affichée (graphique, qualité des coups,
+   * bilan). Comme Chess.com et ChessSigma : plusieurs moteurs lite en parallèle,
+   * chacun sur une position, avec le même budget pour toutes.
+   */
+  private async startReview(): Promise<void> {
+    if (this.review) return;
     if (!this.engine) {
       this.pendingReview = true;
       return this.toast('Analyse lancée dès que le moteur est prêt…');
@@ -693,11 +711,39 @@ export class App {
     this.reviewed.clear();
     const todo = this.reviewTodo();
     if (!todo.length) return this.toast('Toute la partie est déjà analysée ✓');
-    this.review = { done: 0, total: todo.length };
-    this.reviewStep();
+    const review = { done: 0, total: todo.length, pool: null as ReviewPool | null, inFlight: new Set<string>() };
+    this.review = review;
+    this.engine.stop();
+    this.renderGraph();
+    this.queueRender();
+    let pool: ReviewPool;
+    try {
+      pool = await ReviewPool.create(poolSize(this.device), this.engine);
+    } catch {
+      this.review = null;
+      this.renderGraph();
+      return this.toast('Analyse impossible : moteur indisponible');
+    }
+    if (this.review !== review) return pool.dispose();
+    review.pool = pool;
+    if (pool.borrowed) {
+      this.setOpt('UCI_LimitStrength', false);
+      this.setOpt('Skill Level', 20);
+      this.setOpt('MultiPV', 1);
+    }
+    this.reviewPump();
   }
 
-  /** Positions déjà traitées par la revue en cours (même si le temps a coupé avant la profondeur visée). */
+  /** Arrête l'analyse de partie et libère ses moteurs. */
+  private endReview(): void {
+    const r = this.review;
+    if (!r) return;
+    this.review = null;
+    this.pendingReview = false;
+    r.pool?.dispose();
+  }
+
+  /** Positions déjà traitées sans résultat exploitable (évite de boucler dessus). */
   private reviewed = new Set<string>();
 
   private book: OpeningBook = {};
@@ -717,53 +763,115 @@ export class App {
   }
 
   private reviewTodo(): string[] {
-    const min = REVIEW_MIN_DEPTH[this.s.reviewSpeed];
+    const tier = REVIEW_TIER[this.s.reviewSpeed];
     const bookPly = this.bookPly();
     const nodes = [this.game.root, ...this.game.line()];
+    const seen = new Set<string>();
     return nodes
       .filter(n => {
-        const e = this.evalOf(n.fen);
-        const need = n.ply < bookPly ? MIN_Q_DEPTH : min;
-        return (!e || e.depth < need) && !this.reviewed.has(evKey(n.fen));
+        const k = evKey(n.fen);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        const c = new Chess(n.fen);
+        if (c.isGameOver()) return false;
+        const e = this.revEvals.get(k);
+        const need = n.ply < bookPly ? 0 : tier;
+        return (!e || e.tier < need) && !this.reviewed.has(k);
       })
       .map(n => n.fen);
   }
 
-  private reviewStep(): void {
-    const engine = this.engine;
-    if (this.mode !== 'analysis') this.review = null;
-    if (!this.review || !engine) return;
-    // De la fin vers le début : la table de hachage du moteur profite aux positions précédentes.
-    const todo = this.reviewTodo();
-    const fen = todo[todo.length - 1];
-    if (!fen) {
-      this.review = null;
-      this.toast('Analyse de la partie terminée ✓');
-      this.renderMoves();
-      if (this.summaryFor === this.game) $('#summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      this.analyse();
-      return;
+  /** Donne une position à chaque moteur libre du groupe. */
+  private reviewPump(): void {
+    const r = this.review;
+    if (this.mode !== 'analysis') return this.endReview();
+    if (!r?.pool) return;
+    const todo = this.reviewTodo().filter(f => !r.inFlight.has(evKey(f)));
+    if (!todo.length && !r.inFlight.size) return this.finishReview();
+    const nodes = [this.game.root, ...this.game.line()];
+    const parentOf = new Map(nodes.slice(1).map(n => [evKey(n.fen), evKey(n.parent!.fen)]));
+    let free = r.pool.free;
+    while (free > 0 && todo.length) {
+      // On évite de lancer une position dont la précédente est en cours : si le coup joué
+      // est le meilleur coup, son évaluation viendra gratuitement de la ligne principale.
+      let i = todo.findIndex(f => !r.inFlight.has(parentOf.get(evKey(f)) ?? ''));
+      if (i < 0) i = 0;
+      const [fen] = todo.splice(i, 1);
+      free--;
+      void this.reviewOne(fen);
     }
+  }
+
+  private async reviewOne(fen: string): Promise<void> {
+    const r = this.review;
+    if (!r?.pool) return;
+    const k = evKey(fen);
+    const speed = this.s.reviewSpeed;
+    const book = this.isBookFen(fen);
+    r.inFlight.add(k);
+    const res = await r.pool.analyse(fen, book ? REVIEW_GO_BOOK : REVIEW_GO[speed]);
+    r.inFlight.delete(k);
+    if (this.review !== r) return;
+    if (res) {
+      this.storeRevEval(fen, {
+        score: toWhitePov(res.score, this.turnOf(fen)),
+        depth: Math.max(res.depth, MIN_Q_DEPTH),
+        best: res.pv[0],
+        pv: res.pv,
+        tier: book ? 0 : REVIEW_TIER[speed],
+      });
+      this.reuseLine(fen);
+    } else this.reviewed.add(k);
+    r.done = Math.min(r.total, r.total - this.reviewTodo().length - r.inFlight.size);
+    this.queueEvalUi();
     this.renderGraph();
-    this.setOpt('UCI_LimitStrength', false);
-    this.setOpt('Skill Level', 20);
-    this.setOpt('MultiPV', 1);
-    engine.analyse({
-      fen,
-      go: this.isBookFen(fen) ? REVIEW_GO_BOOK : REVIEW_GO[this.s.reviewSpeed],
-      onInfo: info => this.captureEval(fen, info),
-      onBestMove: () => {
-        if (!this.review) return;
-        const e = this.evals.get(evKey(fen));
-        // Si la profondeur n'est pas atteinte (temps écoulé), on accepte quand même.
-        if (!e || e.depth < MIN_Q_DEPTH)
-          this.evals.set(evKey(fen), { score: e?.score ?? { type: 'cp', value: 0 }, depth: MIN_Q_DEPTH, best: e?.best });
-        this.reviewed.add(evKey(fen));
-        this.review.done++;
-        this.renderMoves();
-        this.reviewStep();
-      },
-    });
+    this.reviewPump();
+  }
+
+  /**
+   * Comme Chess.com : si le coup joué est celui que le moteur proposait, la
+   * position suivante reçoit l'évaluation de la ligne principale (un cran moins
+   * profonde) sans nouvelle recherche. Les mats sont recalculés.
+   */
+  private reuseLine(fen: string): void {
+    const nodes = [this.game.root, ...this.game.line()];
+    let i = nodes.findIndex(n => n.fen === fen);
+    let e = this.revEvals.get(evKey(fen));
+    while (e && e.score.type === 'cp' && i >= 0 && i + 1 < nodes.length) {
+      const next = nodes[i + 1];
+      const k = evKey(next.fen);
+      const pv = e.pv ?? [];
+      if (pv[0] !== next.uci || pv.length < 2 || e.depth - 1 < MIN_Q_DEPTH) return;
+      if (this.review?.inFlight.has(k)) return;
+      const old = this.revEvals.get(k);
+      if (old && old.tier >= e.tier) return;
+      const child: RevEval = { score: e.score, depth: e.depth - 1, best: pv[1], pv: pv.slice(1), tier: e.tier };
+      this.storeRevEval(next.fen, child);
+      e = child;
+      i++;
+    }
+  }
+
+  private storeRevEval(fen: string, e: RevEval): void {
+    const k = evKey(fen);
+    this.revEvals.delete(k);
+    this.revEvals.set(k, e);
+    clearTimeout(this.revSaveTimer);
+    this.revSaveTimer = window.setTimeout(() => {
+      const all = [...this.revEvals.entries()].slice(-1500);
+      saveJSON(
+        'revEvals',
+        all.map(([key, x]) => [key, x.score.type, x.score.value, x.depth, x.best ?? '', x.tier, (x.pv ?? []).slice(0, 12).join(' ')]),
+      );
+    }, 1500);
+  }
+
+  private finishReview(): void {
+    this.endReview();
+    this.toast('Analyse de la partie terminée ✓');
+    this.renderMoves();
+    if (this.summaryFor === this.game) $('#summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    this.analyse();
   }
 
   // ───────────────────────── Bilan de partie ─────────────────────────
@@ -815,7 +923,7 @@ export class App {
     this.summaryFor = this.game;
     if (this.reviewTodo().length || !this.reviewMoves()) {
       this.reviewed.clear();
-      if (this.reviewTodo().length && !this.review) this.startReview();
+      if (this.reviewTodo().length && !this.review) void this.startReview();
     }
     this.renderSummary();
     $('#summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -835,7 +943,8 @@ export class App {
       el.innerHTML = `<button class="btn wide" data-action="summary-open" ${asked && this.review ? 'disabled' : ''}>${icons.bolt}<span>${label}</span></button>`;
       return;
     }
-    const sum = summarize(moves);
+    const rated = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
+    const sum = summarize(moves, { white: rated(this.game.headers.WhiteElo), black: rated(this.game.headers.BlackElo) });
     const h = this.game.headers;
     const name = (n: string | undefined, d: string) => esc(n && n !== '?' ? n : d);
     const acc = (a: number | null) => (a === null ? '–' : a.toFixed(1).replace('.', ','));
@@ -988,7 +1097,7 @@ export class App {
 
   /** Charge une partie importée, met le joueur en bas et lance l'analyse complète. */
   private openImported(game: Game, color: Color | null): void {
-    this.review = null;
+    this.endReview();
     this.preview = null;
     this.game = game;
     this.game.toStart();
@@ -998,7 +1107,7 @@ export class App {
     if (this.mode !== 'analysis') this.setMode('analysis');
     this.thinking = false;
     this.afterPositionChange();
-    if (game.line().length >= 2) this.startReview();
+    if (game.line().length >= 2) void this.startReview();
   }
 
   private loadImportedText(): void {
@@ -1247,7 +1356,7 @@ export class App {
     this.lines.clear();
     if (this.pendingReview && this.loaded && this.mode === 'analysis') {
       this.pendingReview = false;
-      this.startReview();
+      void this.startReview();
     } else this.analyse();
   }
 
@@ -1280,7 +1389,11 @@ export class App {
     this.queueRender();
     if (!engine) return;
     if (this.mode === 'setup' || document.hidden) return engine.stop();
-    if (this.review) return; // l'analyse de la partie occupe le moteur
+    if (this.review) {
+      // L'analyse de la partie occupe le processeur : le moteur principal se repose.
+      if (!this.review.pool?.borrowed) engine.stop();
+      return;
+    }
     const chess = this.game.chess();
     if (chess.isGameOver()) {
       engine.stop();
@@ -1395,8 +1508,10 @@ export class App {
       depth.textContent =
         this.mode === 'analysis' && l
           ? `prof. ${l.info.depth} · ${formatNps(l.info.nps)}`
-          : this.mode === 'analysis' && this.s.engineOn && this.loaded && !chess?.isGameOver()
-            ? 'calcul…'
+          : this.mode === 'analysis' && this.review
+            ? 'en pause'
+            : this.mode === 'analysis' && this.s.engineOn && this.loaded && !chess?.isGameOver()
+              ? 'calcul…'
             : '';
     }
   }
@@ -1412,6 +1527,10 @@ export class App {
     }
     if (!this.s.engineOn) {
       el.innerHTML = `<li class="line empty">Moteur en pause</li>`;
+      return;
+    }
+    if (this.review) {
+      el.innerHTML = `<li class="line empty">Lignes en pause pendant l'analyse de la partie</li>`;
       return;
     }
     const turn = this.turnOf(fen);
@@ -1686,7 +1805,7 @@ export class App {
             ['precise', 'Précise'],
             ['max', 'Max'],
           ])}</div>
-          <p class="muted small">Par position : Rapide ≈ 0,8 s, Précise ≈ 1,5 s (profondeur 16), Max ≈ 5 s (profondeur 20). Les coups de théorie sont évalués très vite.</p>
+          <p class="muted small">Même budget pour chaque position, réparti sur ${poolSize(this.device)} moteur${poolSize(this.device) > 1 ? 's' : ''} en parallèle : Rapide 250 000 positions examinées, Précise 700 000 (proche de Lichess), Max 2,5 millions. Les coups de théorie sont évalués très vite.</p>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
             ['false', 'Non'],
@@ -1906,8 +2025,10 @@ export class App {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyTheme());
     // Économise la batterie : pas de calcul quand l'app est en arrière-plan.
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.engine?.stop();
-      else if (this.review) this.reviewStep();
+      // (L'analyse de partie, elle, continue : chaque recherche est bornée.)
+      if (document.hidden) {
+        if (!this.review) this.engine?.stop();
+      } else if (this.review) this.reviewPump();
       else this.analyse();
     });
     // Pas de zoom par pincement (iOS ignore user-scalable=no).
@@ -2035,10 +2156,10 @@ export class App {
         this.onGraphTap(e as MouseEvent, el);
         break;
       case 'review':
-        this.startReview();
+        void this.startReview();
         break;
       case 'review-stop':
-        this.review = null;
+        this.endReview();
         this.renderGraph();
         this.analyse();
         break;
@@ -2051,7 +2172,7 @@ export class App {
       case 'end-analyse':
         $<HTMLDialogElement>('#end-dialog').close();
         this.setMode('analysis');
-        this.startReview();
+        void this.startReview();
         break;
       case 'end-replay':
         $<HTMLDialogElement>('#end-dialog').close();
@@ -2146,7 +2267,7 @@ export class App {
         if (!this.game.line().length && this.game.fen === new Game().fen) break;
         const prev = this.game;
         this.preview = null;
-        this.review = null;
+        this.endReview();
         this.game = new Game();
         this.toast('Nouvelle partie', 'Annuler', () => {
           this.game = prev;

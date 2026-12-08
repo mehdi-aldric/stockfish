@@ -34,10 +34,10 @@ export const ELO_PRIOR_MOVES = 10;
  * nombre de coups réellement joués hors théorie (une partie courte sans
  * erreur ne suffit pas à prouver un haut niveau).
  */
-export function strictElo(acpl: number, moves: number): number | null {
+export function strictElo(acpl: number, moves: number, prior = ELO_PRIOR): number | null {
   if (moves <= 0) return null;
   const raw = eloFromAcpl(acpl);
-  const e = ELO_PRIOR + ((raw - ELO_PRIOR) * moves) / (moves + ELO_PRIOR_MOVES);
+  const e = prior + ((raw - prior) * moves) / (moves + ELO_PRIOR_MOVES);
   return Math.round(e / 10) * 10;
 }
 
@@ -60,43 +60,113 @@ const emptyCounts = (): Record<Quality, number> => ({
   blunder: 0,
 });
 
-/** Précision d'un coup d'après la perte de pourcentage de gain (Lichess). */
+/** Pourcentage de gain (0–100) d'après les centipions, bornés à ±1000 (Lichess). */
+export function winPercent(cp: number): number {
+  const c = Math.max(-1000, Math.min(1000, cp));
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1);
+}
+
+/**
+ * Précision d'un coup d'après la perte de pourcentage de gain (Lichess) :
+ * 100 si rien n'est perdu, sinon courbe exponentielle + 1 point de « bonus
+ * d'incertitude » (l'analyse n'est jamais parfaite), bornée à 0–100.
+ */
 export function moveAccuracy(winBefore: number, winAfter: number): number {
-  const loss = Math.max(0, winBefore - winAfter);
-  const a = 103.1668 * Math.exp(-0.04354 * loss) - 3.1669;
+  if (winAfter >= winBefore) return 100;
+  const a = 103.1668100711649 * Math.exp(-0.04354415386753951 * (winBefore - winAfter)) - 3.166924740191411 + 1;
   return Math.max(0, Math.min(100, a));
 }
 
-/** Bilan par camp : précision (moyenne arithmétique et harmonique) et nombre de coups par qualité. */
-export function summarize(moves: ReviewMove[]): Record<'white' | 'black', SideSummary> {
+const stdDev = (xs: number[]) => {
+  const m = xs.reduce((s, x) => s + x, 0) / xs.length;
+  return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / xs.length);
+};
+
+/**
+ * Précision de partie, reproduction de `gameAccuracy` de Lichess : moyenne de
+ * la moyenne pondérée par la volatilité (les moments tendus comptent plus) et
+ * de la moyenne harmonique (une grosse faute pèse lourd).
+ * `cps` : évaluations de toutes les positions, départ compris (point de vue des
+ * Blancs, mats = ±1000). `whiteFirst` : les Blancs jouent le premier coup.
+ */
+export function gameAccuracy(cps: number[], whiteFirst = true): Record<'white' | 'black', number | null> {
+  const wins = cps.map(winPercent);
+  const out: Record<'white' | 'black', number | null> = { white: null, black: null };
+  if (wins.length < 2) return out;
+  const size = Math.max(2, Math.min(8, Math.floor((cps.length - 1) / 10)));
+  const windows: number[][] = [];
+  for (let i = 0; i < Math.min(size, wins.length) - 2; i++) windows.push(wins.slice(0, size));
+  for (let i = 0; i + size <= wins.length; i++) windows.push(wins.slice(i, i + size));
+  if (wins.length < size) windows.push(wins.slice());
+  const weights = windows.map(w => Math.max(0.5, Math.min(12, stdDev(w))));
+  const per: Record<'white' | 'black', Array<[number, number]>> = { white: [], black: [] };
+  for (let i = 0; i + 1 < wins.length && i < weights.length; i++) {
+    const white = (i % 2 === 0) === whiteFirst;
+    const [prev, next] = [wins[i], wins[i + 1]];
+    const acc = white ? moveAccuracy(prev, next) : moveAccuracy(100 - prev, 100 - next);
+    per[white ? 'white' : 'black'].push([acc, weights[i]]);
+  }
+  for (const side of ['white', 'black'] as const) {
+    const xs = per[side];
+    if (!xs.length) continue;
+    const weighted = xs.reduce((s, [a, w]) => s + a * w, 0) / xs.reduce((s, [, w]) => s + w, 0);
+    const harmonic = xs.length / xs.reduce((s, [a]) => s + 1 / Math.max(1, a), 0);
+    out[side] = Math.round(((weighted + harmonic) / 2) * 10) / 10;
+  }
+  return out;
+}
+
+/**
+ * Au-delà de cet écart (centipions), la partie est jouée : les coups n'y disent
+ * plus rien du niveau (tout coup « gagne », l'évaluation est plafonnée).
+ */
+export const DECIDED_CP = 600;
+
+/**
+ * Bilan par camp : précision (méthode Lichess), perte moyenne, Elo estimé et
+ * coups par qualité. `priors` : classements connus des joueurs (en-têtes PGN),
+ * point de départ de l'estimation d'Elo à la place de 1500.
+ */
+export function summarize(
+  moves: ReviewMove[],
+  priors: Partial<Record<'white' | 'black', number>> = {},
+): Record<'white' | 'black', SideSummary> {
   const out = {
     white: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
     black: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
   };
-  const accs: Record<'white' | 'black', number[]> = { white: [], black: [] };
   const losses: Record<'white' | 'black', number[]> = { white: [], black: [] };
+  const cpOk = moves.length > 0 && moves.every(m => m.cpBefore !== undefined && m.cpAfter !== undefined);
   for (const m of moves) {
     const sign = m.mover === 'white' ? 1 : -1;
-    const before = 50 + 50 * sign * m.wcBefore;
-    const after = 50 + 50 * sign * m.wcAfter;
-    accs[m.mover].push(moveAccuracy(before, after));
-    if (!m.book && m.cpBefore !== undefined && m.cpAfter !== undefined)
+    // Elo : seulement les coups hors théorie joués quand la partie était encore disputée.
+    if (!m.book && m.cpBefore !== undefined && m.cpAfter !== undefined && Math.abs(m.cpBefore) < DECIDED_CP)
       losses[m.mover].push(Math.max(0, sign * (m.cpBefore - m.cpAfter)));
     out[m.mover].moves++;
     if (m.quality) out[m.mover].counts[m.quality]++;
   }
+  // Précision : à partir des centipions si on les a, sinon des chances de gain.
+  const cps = cpOk
+    ? [moves[0].cpBefore!, ...moves.map(m => m.cpAfter!)]
+    : moves.length
+      ? [m2cp(moves[0].wcBefore), ...moves.map(m => m2cp(m.wcAfter))]
+      : [];
+  const acc = gameAccuracy(cps, moves[0]?.mover !== 'black');
   for (const side of ['white', 'black'] as const) {
-    const a = accs[side];
-    if (!a.length) continue;
-    const mean = a.reduce((s, x) => s + x, 0) / a.length;
-    const harmonic = a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0);
-    out[side].accuracy = Math.round(((mean + harmonic) / 2) * 10) / 10;
+    out[side].accuracy = out[side].moves ? acc[side] : null;
     const l = losses[side];
     if (l.length) {
       const acpl = l.reduce((s, x) => s + x, 0) / l.length;
       out[side].acpl = Math.round(acpl);
-      out[side].elo = strictElo(acpl, l.length);
+      const prior = priors[side];
+      out[side].elo = strictElo(acpl, l.length, prior && prior >= 100 && prior <= 3500 ? prior : ELO_PRIOR);
     }
   }
   return out;
+}
+
+/** Inverse des chances de gain (-1…1) vers des centipions. */
+function m2cp(wc: number): number {
+  const w = Math.max(-0.9999, Math.min(0.9999, wc));
+  return -Math.log(2 / (w + 1) - 1) / 0.00368208;
 }

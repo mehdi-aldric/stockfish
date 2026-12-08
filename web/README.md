@@ -53,10 +53,18 @@ web/
   **Chess.com** ou **Lichess** à partir du pseudo (API publiques, sans mot de
   passe), ou un PGN / une suite de coups / une FEN collée. La partie s'ouvre de
   votre côté et l'analyse complète démarre ; un **bilan** donne la précision de
-  chaque camp, un **Elo estimé** (perte moyenne en centipions, courbe
-  Elo ≈ 5189 − 849·ln(ACPL)) et le nombre de coups par qualité (toucher un
-  nombre = aller au coup). Analyse de partie Rapide / Précise (défaut,
-  profondeur 18) / Max (profondeur 22). Si le navigateur refusait l'appel direct, l'app passe par le relais
+  chaque camp (formule exacte de Lichess : moyenne pondérée par la volatilité
+  et moyenne harmonique, +1 d'incertitude), un **Elo estimé** (perte moyenne
+  en centipions sur les coups joués quand la partie était encore disputée,
+  courbe Elo ≈ 5189 − 849·ln(ACPL), ramenée vers le classement du joueur ou
+  1500 sur peu de coups) et le nombre de coups par qualité (toucher un
+  nombre = aller au coup ; règles de mat de Lichess). L'analyse de partie
+  tourne sur **plusieurs moteurs lite en parallèle** (2 sur téléphone, 2 à 4
+  sur ordinateur, comme Chess.com et ChessSigma), avec **le même budget en
+  nœuds pour chaque position** (Rapide 250 k / Précise 700 k / Max 2,5 M,
+  comme Lichess), dans un stockage séparé de l'analyse en direct ; quand le
+  coup joué est le meilleur coup, la position suivante reprend l'évaluation de
+  la ligne principale sans nouvelle recherche (comme Chess.com). Si le navigateur refusait l'appel direct, l'app passe par le relais
   `api/proxy.js` (fonction Vercel, limité à api.chess.com et lichess.org).
 * **Apparence** : échiquiers Bois/Vert/Bleu/Marbre, pièces Classique (cburnett),
   Merida, Chessnut, Fantasy (licences dans `public/pieces/LICENSES.md`), sons

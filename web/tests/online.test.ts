@@ -146,3 +146,32 @@ describe('Elo estimé', () => {
     expect(allBook.white.elo).toBeNull();
   });
 });
+
+describe('précision et mats façon Lichess', () => {
+  it('précision de partie : parfaite sans perte, basse avec une gaffe', async () => {
+    const { gameAccuracy } = await import('../src/chess/review');
+    const flat = gameAccuracy([20, 25, 20, 22, 18, 20, 21]);
+    expect(flat.white).toBeGreaterThan(98);
+    expect(flat.black).toBeGreaterThan(98);
+    // Les Noirs donnent une pièce au 2e coup.
+    const g = gameAccuracy([20, 25, 330, 320, 330, 325, 330]);
+    expect(g.white!).toBeGreaterThan(95);
+    expect(g.black!).toBeLessThan(80);
+  });
+  it('bonus d\'incertitude de +1', async () => {
+    const { moveAccuracy } = await import('../src/chess/review');
+    expect(moveAccuracy(60, 50)).toBeCloseTo(103.1668100711649 * Math.exp(-0.04354415386753951 * 10) - 3.166924740191411 + 1, 6);
+  });
+  it('règles de mat : se faire mater en étant bien est une gaffe, sinon moins grave', async () => {
+    const { classifyMove } = await import('../src/chess/quality');
+    const cpv = (v: number) => ({ type: 'cp' as const, value: v });
+    const mated = { score: { type: 'mate' as const, value: -3 }, depth: 20 };
+    expect(classifyMove({ score: cpv(0), depth: 20 }, mated, 'a2a3', 'white')).toBe('blunder');
+    expect(classifyMove({ score: cpv(-800), depth: 20 }, mated, 'a2a3', 'white')).toBe('mistake');
+    expect(classifyMove({ score: cpv(-1200), depth: 20 }, mated, 'a2a3', 'white')).toBe('inaccuracy');
+    // Mat forcé perdu mais position encore gagnante : imprécision.
+    expect(classifyMove({ score: { type: 'mate', value: 4 }, depth: 20 }, { score: cpv(1500), depth: 20 }, 'a2a3', 'white')).toBe('inaccuracy');
+    // Mat plus long : pas une faute.
+    expect(classifyMove({ score: { type: 'mate', value: 2 }, depth: 20, best: 'd1h5' }, { score: { type: 'mate', value: 5 }, depth: 20 }, 'a2a3', 'white')).toBe('good');
+  });
+});
