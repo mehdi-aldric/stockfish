@@ -11,6 +11,7 @@ import { type PositionEval, type Quality, QUALITY_ICONS, QUALITY_INFO, classifyM
 import { COACHES, type CoachId, coachAvatar, coachFace, coachLabel } from './ui/coaches';
 import { type Key as SayKey, type Ctx as SayCtx, say, speak, stopSpeaking } from './ui/coachVoice';
 import { Drill, type DrillState } from './train/drill';
+import { CAP_ROLE, capturedPieces } from './chess/material';
 import { drawShareCard, shareCanvas } from './ui/shareCard';
 import { BOTS, BOT_ORDER, type Candidate, type MatchRecords, pickBotMove, scoreToCp } from './play/bots';
 import { type BanterKey, banter, turnKey } from './play/banter';
@@ -810,8 +811,10 @@ export class App {
         movable: { free: false, color: undefined, dests: new Map() },
       });
       this.cg.setAutoShapes([]);
+      this.renderCaptures(fen);
       return;
     }
+    this.renderCaptures(this.game.fen);
     const chess = this.game.chess();
     const turn: Color = chess.turn() === 'w' ? 'white' : 'black';
     const human = this.mode === 'play' ? this.s.playColor : turn;
@@ -910,7 +913,35 @@ export class App {
     this.cg.set({ orientation: this.orientation });
     $('#evalbar').classList.toggle('flipped', this.orientation === 'black');
     this.renderEval();
+    this.renderCaptures(this.preview ? this.preview.fens[this.preview.idx] : this.game.fen);
     this.persist();
+  }
+
+  /** Pièces prises et avantage matériel, au-dessus et au-dessous de l'échiquier (façon Chess.com). */
+  private renderCaptures(fen: string): void {
+    const top = $('#cap-top');
+    const bot = $('#cap-bot');
+    if (!top || !bot) return;
+    const { taken, diff } = capturedPieces(fen);
+    const h = this.game.headers;
+    const named = (n?: string) => (n && n !== '?' ? n : '');
+    const bar = (side: Color) => {
+      const name = named(side === 'white' ? h.White : h.Black);
+      const elo = named(side === 'white' ? h.WhiteElo : h.BlackElo);
+      const them: Color = side === 'white' ? 'black' : 'white';
+      const groups = (['p', 'n', 'b', 'r', 'q'] as const)
+        .filter(r => taken[them][r])
+        .map(
+          r =>
+            `<span class="cap-g">${`<img src="${pieceUrl(this.s.pieceSet, them, CAP_ROLE[r])}" alt="">`.repeat(taken[them][r])}</span>`,
+        )
+        .join('');
+      const adv = side === 'white' ? diff : -diff;
+      return `${name ? `<span class="cap-name">${esc(name)}${elo ? ` <small>${esc(elo)}</small>` : ''}</span>` : ''}<span class="cap-p">${groups}</span>${adv > 0 ? `<span class="cap-adv">+${adv}</span>` : ''}`;
+    };
+    const topSide: Color = this.orientation === 'white' ? 'black' : 'white';
+    top.innerHTML = bar(topSide);
+    bot.innerHTML = bar(this.orientation);
   }
 
   // ───────────────────────── Modes ─────────────────────────

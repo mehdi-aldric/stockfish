@@ -65,7 +65,7 @@
 body {
   --board: min(
     calc(100vw - var(--evalbar-w) - var(--gap) * 3 - env(safe-area-inset-left) - env(safe-area-inset-right)),
-    calc(100vh - var(--topbar) - var(--toolbar) - 70px),
+    calc(100vh - var(--topbar) - var(--toolbar) - 70px - 2 * var(--cap-h, 0px)),
     720px
   );
 }
@@ -73,7 +73,7 @@ body {
   body {
     --board: min(
       calc(100vw - var(--evalbar-w) - var(--gap) * 3 - env(safe-area-inset-left) - env(safe-area-inset-right)),
-      calc(100dvh - var(--topbar) - var(--toolbar) - 70px - env(safe-area-inset-top) - var(--safe-bottom)),
+      calc(100dvh - var(--topbar) - var(--toolbar) - 70px - 2 * var(--cap-h, 0px) - env(safe-area-inset-top) - var(--safe-bottom)),
       720px
     );
   }
@@ -1180,7 +1180,7 @@ dialog::backdrop {
 @media (min-width: 760px) and (min-aspect-ratio: 1/1) {
   body {
     --board: min(
-      calc(100dvh - var(--topbar) - var(--toolbar) - 32px),
+      calc(100dvh - var(--topbar) - var(--toolbar) - 32px - 2 * var(--cap-h, 0px)),
       calc(100vw - 420px),
       860px
     );
@@ -4272,4 +4272,73 @@ body[data-view='home'] .bubble .avatar {
 }
 .cg-wrap coords.files coord {
   padding: 0 3px 3px 0;
+}
+
+/* Pièces prises au-dessus et au-dessous de l'échiquier */
+:root {
+  --cap-h: 24px;
+}
+.board-wrap {
+  margin: var(--cap-h) 0;
+}
+.evalbar {
+  margin-top: var(--cap-h);
+}
+.cap-bar {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: var(--cap-h);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 700 13px var(--font-body);
+  color: var(--text);
+}
+.cap-bar.top {
+  top: calc(-1 * var(--cap-h) - 1px);
+}
+.cap-bar.bot {
+  bottom: calc(-1 * var(--cap-h) - 1px);
+}
+.cap-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cap-name small {
+  font: 600 11.5px var(--font-data);
+  color: var(--muted);
+}
+.cap-p {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.cap-g {
+  display: inline-flex;
+}
+.cap-g img {
+  width: 17px;
+  height: 17px;
+  margin-left: -8px;
+}
+.cap-g img:first-child {
+  margin-left: 0;
+}
+.cap-adv {
+  flex: none;
+  font: 700 12px var(--font-data);
+  color: var(--muted);
+}
+body[data-mode='setup'] .cap-bar {
+  visibility: hidden;
+}
+/* Les noms sont maintenant dans les barres des pièces prises */
+#players {
+  display: none !important;
 }
