@@ -592,19 +592,24 @@ export class App {
     const pv = this.preview;
     const canBack = pv ? true : g.canBack();
     const canFwd = pv ? pv.idx < pv.uci.length - 1 : g.canForward();
+    // Outils à gauche, navigation à droite (sous le pouce) : précédent / suivant en gros.
     c.innerHTML = `
-      <button class="icon-btn" data-action="first" aria-label="Début" ${canBack ? '' : 'disabled'}>${icons.first}</button>
-      <button class="icon-btn" data-action="back" aria-label="Annuler" ${canBack ? '' : 'disabled'}>${icons.back}</button>
-      <button class="icon-btn" data-action="forward" aria-label="Rétablir" ${canFwd ? '' : 'disabled'}>${icons.forward}</button>
-      <button class="icon-btn" data-action="last" aria-label="Fin" ${canFwd ? '' : 'disabled'}>${icons.last}</button>
-      <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
-      ${
-        this.mode === 'analysis'
-          ? `<button class="icon-btn" data-action="arrows" aria-label="Flèches" aria-pressed="${this.s.arrows}">${this.s.arrows ? icons.arrows : icons.arrowsOff}</button>`
-          : ''
-      }
-      <button class="icon-btn" data-action="io" aria-label="FEN / PGN">${icons.share}</button>
-      <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>`;
+      <div class="tb-tools">
+        <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
+        ${
+          this.mode === 'analysis'
+            ? `<button class="icon-btn" data-action="arrows" aria-label="Flèches" aria-pressed="${this.s.arrows}">${this.s.arrows ? icons.arrows : icons.arrowsOff}</button>`
+            : ''
+        }
+        <button class="icon-btn" data-action="io" aria-label="FEN / PGN">${icons.share}</button>
+        <button class="icon-btn" data-action="new-game" aria-label="Nouvelle partie">${icons.restart}</button>
+      </div>
+      <div class="tb-nav">
+        <button class="icon-btn tb-end" data-action="first" aria-label="Début" ${canBack ? '' : 'disabled'}>${icons.first}</button>
+        <button class="icon-btn tb-step" data-action="back" aria-label="Coup précédent" ${canBack ? '' : 'disabled'}>${icons.back}</button>
+        <button class="icon-btn tb-step" data-action="forward" aria-label="Coup suivant" ${canFwd ? '' : 'disabled'}>${icons.forward}</button>
+        <button class="icon-btn tb-end" data-action="last" aria-label="Fin" ${canFwd ? '' : 'disabled'}>${icons.last}</button>
+      </div>`;
   }
 
   private renderMoves(): void {
