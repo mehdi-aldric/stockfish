@@ -29,6 +29,10 @@ export interface Settings {
   reviewSpeed: 'fast' | 'precise' | 'max';
   /** Barème de classement des coups. */
   scale: 'chesscom' | 'lichess';
+  /** Adresse du serveur d'analyse (vide = analyse sur l'appareil). */
+  serverUrl: string;
+  /** Utiliser la base d'évaluations cloud de Lichess pour l'ouverture. */
+  cloudEval: boolean;
   chesscomUser: string;
   lichessUser: string;
   gamesSource: 'chesscom' | 'lichess' | 'text';
@@ -58,6 +62,8 @@ export const DEFAULTS: Settings = {
   arrowLabels: true,
   reviewSpeed: 'precise',
   scale: 'chesscom',
+  serverUrl: import.meta.env?.VITE_ANALYSIS_SERVER ?? '',
+  cloudEval: true,
   chesscomUser: '',
   lichessUser: '',
   gamesSource: 'chesscom',

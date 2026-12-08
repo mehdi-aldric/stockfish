@@ -41,6 +41,7 @@ import { type GraphPoint, graphSvg, pointAt } from './ui/graph';
 import { type Cursor, type OnlineGame, SOURCE_LABEL, SourceError, fetchGames, fetchMore } from './online/sources';
 import { ELO_SLOPE, type ReviewMove, summarize } from './chess/review';
 import { ReviewPool, poolSize } from './engine/pool';
+import { type RemoteEval, cloudEval, serverAnalyse, serverHealth } from './engine/remote';
 import { icons } from './ui/icons';
 import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
 import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardStyle, pieceUrl } from './ui/themes';
@@ -84,6 +85,8 @@ const REVIEW_GO = {
 } as const;
 /** Niveau de budget : une position analysée à un niveau suffit pour les niveaux inférieurs. */
 const REVIEW_TIER = { fast: 1, precise: 2, max: 3 } as const;
+/** Budget par position sur le serveur d'analyse (Stockfish natif, bien plus rapide). */
+const SERVER_NODES = { fast: 1_000_000, precise: 3_000_000, max: 10_000_000 } as const;
 /** Positions de théorie (base d'ouvertures) : évaluation rapide suffisante. */
 const REVIEW_GO_BOOK = 'nodes 80000 movetime 1000';
 /** Centipions bornés à ±1000 (mat = ±1000), point de vue des Blancs. */
@@ -135,7 +138,15 @@ export class App {
   private evals = new Map<string, PositionEval>();
   private evalsSaveTimer = 0;
   /** Analyse de toute la partie en cours. */
-  private review: { done: number; total: number; pool: ReviewPool | null; inFlight: Set<string> } | null = null;
+  private review: {
+    done: number;
+    total: number;
+    pool: ReviewPool | null;
+    inFlight: Set<string>;
+    /** Où se fait le calcul en ce moment (affiché pendant l'analyse). */
+    source: 'cloud' | 'server' | 'device';
+    abort: AbortController;
+  } | null = null;
   /** Évaluations de l'analyse de partie (budget uniforme), séparées de l'analyse en direct. */
   private revEvals = new Map<string, RevEval>();
   private revSaveTimer = 0;
@@ -708,7 +719,8 @@ export class App {
     let foot = '';
     if (this.review) {
       const pct = this.review.total ? (100 * this.review.done) / this.review.total : 0;
-      foot = `<div class="graph-foot"><span>Analyse… ${this.review.done}/${this.review.total}</span>
+      const where = { cloud: 'base Lichess', server: 'serveur', device: 'appareil' }[this.review.source];
+      foot = `<div class="graph-foot"><span>Analyse (${where})… ${this.review.done}/${this.review.total}</span>
         <div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div>
         <button class="chip" data-action="review-stop">Arrêter</button></div>`;
     } else if (this.reviewTodo().length) {
@@ -749,11 +761,36 @@ export class App {
     this.reviewed.clear();
     const todo = this.reviewTodo();
     if (!todo.length) return this.toast('Toute la partie est déjà analysée ✓');
-    const review = { done: 0, total: todo.length, pool: null as ReviewPool | null, inFlight: new Set<string>() };
+    const review = {
+      done: 0,
+      total: todo.length,
+      pool: null as ReviewPool | null,
+      inFlight: new Set<string>(),
+      source: 'cloud' as 'cloud' | 'server' | 'device',
+      abort: new AbortController(),
+    };
     this.review = review;
     this.engine.stop();
     this.renderGraph();
     this.queueRender();
+
+    // 1. Ouverture : base cloud de Lichess (analyses très profondes déjà calculées).
+    if (this.s.cloudEval) await this.reviewCloud(review);
+    if (this.review !== review) return;
+
+    // 2. Serveur d'analyse (Stockfish natif) s'il est configuré et répond.
+    if (this.s.serverUrl && this.reviewTodo().length) {
+      review.source = 'server';
+      this.renderGraph();
+      const ok = await this.reviewServer(review);
+      if (this.review !== review) return;
+      if (!ok) this.toast('Serveur d\'analyse injoignable : analyse sur l\'appareil');
+    }
+    if (!this.reviewTodo().length) return this.finishReview();
+
+    // 3. Sur l'appareil : plusieurs moteurs lite en parallèle.
+    review.source = 'device';
+    this.renderGraph();
     let pool: ReviewPool;
     try {
       pool = await ReviewPool.create(poolSize(this.device), this.engine);
@@ -772,12 +809,73 @@ export class App {
     this.reviewPump();
   }
 
+  /** Enregistre une évaluation venue de la base cloud ou du serveur. */
+  private storeRemote(fen: string, e: RemoteEval, tier: number): void {
+    const r = this.review;
+    this.storeRevEval(fen, {
+      score: e.score,
+      depth: Math.max(e.depth, MIN_Q_DEPTH),
+      best: e.pv[0],
+      pv: e.pv,
+      second: e.second,
+      tier,
+    });
+    if (r) r.done = Math.min(r.total, r.total - this.reviewTodo().length);
+    this.queueEvalUi();
+    this.renderGraph();
+  }
+
+  /**
+   * Positions d'ouverture déjà connues de la base cloud de Lichess (profondeur
+   * 40 à 60). On s'arrête à la première position inconnue : les suivantes ne
+   * le sont presque jamais.
+   */
+  private async reviewCloud(review: NonNullable<App['review']>): Promise<void> {
+    const nodes = [this.game.root, ...this.game.line()].filter(n => n.ply <= 30);
+    for (const n of nodes) {
+      if (this.review !== review) return;
+      const k = evKey(n.fen);
+      const old = this.revEvals.get(k);
+      if (old && old.tier >= REVIEW_TIER.max) continue;
+      if (new Chess(n.fen).isGameOver()) continue;
+      let e: RemoteEval | null = null;
+      try {
+        e = await cloudEval(n.fen, review.abort.signal);
+      } catch {
+        return;
+      }
+      if (!e || e.depth < 20) return;
+      this.storeRemote(n.fen, e, REVIEW_TIER.max);
+    }
+  }
+
+  /** Toute la partie d'un coup au serveur d'analyse. Faux s'il ne répond pas. */
+  private async reviewServer(review: NonNullable<App['review']>): Promise<boolean> {
+    const speed = this.s.reviewSpeed;
+    const fens = this.reviewTodo();
+    try {
+      await serverAnalyse(
+        this.s.serverUrl,
+        fens,
+        SERVER_NODES[speed],
+        (fen, e) => {
+          if (this.review === review) this.storeRemote(fen, e, REVIEW_TIER[speed]);
+        },
+        review.abort.signal,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Arrête l'analyse de partie et libère ses moteurs. */
   private endReview(): void {
     const r = this.review;
     if (!r) return;
     this.review = null;
     this.pendingReview = false;
+    r.abort.abort();
     r.pool?.dispose();
   }
 
@@ -1838,6 +1936,18 @@ export class App {
             ['chesscom', 'Chess.com'],
             ['lichess', 'Lichess'],
           ])}</div>
+          <div class="row"><span class="lbl">Ouvertures (base Lichess)</span>${seg('cloud-eval', String(s.cloudEval), [
+            ['true', 'Oui'],
+            ['false', 'Non'],
+          ])}</div>
+          <p class="muted small">Les positions d'ouverture déjà analysées très profondément par Lichess sont récupérées en ligne, sans calcul sur le téléphone.</p>
+          <label class="lbl" for="server-url">Serveur d'analyse</label>
+          <div class="games-search">
+            <input id="server-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false"
+              placeholder="https://… (vide = sur l'appareil)" value="${esc(s.serverUrl)}">
+            <button class="btn" type="button" data-action="server-test">Tester</button>
+          </div>
+          <p class="muted small" id="server-status">Avec un serveur (Stockfish natif sur plusieurs cœurs), la partie est analysée plus vite et plus profondément. Sans serveur ou s'il ne répond pas, le téléphone prend le relais.</p>
           <p class="muted small">Chess.com : 10 catégories (Excellent, Très bien, Coup manqué…), seuils adaptés au niveau des joueurs. Lichess : seuils fixes, plus sévères sur les gaffes.</p>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
@@ -2168,6 +2278,29 @@ export class App {
         this.save();
         this.markSeg(el);
         break;
+      case 'cloud-eval':
+        e.preventDefault();
+        s.cloudEval = v === 'true';
+        this.save();
+        this.markSeg(el);
+        break;
+      case 'server-test': {
+        e.preventDefault();
+        const out = document.getElementById('server-status');
+        const url = s.serverUrl;
+        if (!out) break;
+        if (!url) {
+          out.textContent = 'Aucune adresse : l\'analyse se fait sur l\'appareil.';
+          break;
+        }
+        out.textContent = 'Test en cours…';
+        void serverHealth(url).then(h => {
+          out.textContent = h
+            ? `Serveur joignable : ${h.engine}, ${h.engines} moteur${h.engines > 1 ? 's' : ''} en parallèle.`
+            : 'Serveur injoignable (adresse, CORS ou serveur arrêté).';
+        });
+        break;
+      }
       case 'scale':
         e.preventDefault();
         s.scale = v as Settings['scale'];
@@ -2482,6 +2615,10 @@ export class App {
         s.multipv = Number(t.value);
         this.save();
         this.analyse();
+        break;
+      case 'server-url':
+        s.serverUrl = t.value.trim().replace(/\/+$/, '');
+        this.save();
         break;
       case 'set-depth':
         s.depth = Math.max(1, Math.min(99, Number(t.value) || 20));
