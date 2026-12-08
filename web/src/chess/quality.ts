@@ -1,12 +1,13 @@
 import { Chess, type Square } from 'chess.js';
 import { type Score, winningChances } from '../engine/uci';
 
-export type Quality = 'brilliant' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+export type Quality = 'brilliant' | 'best' | 'good' | 'book' | 'inaccuracy' | 'mistake' | 'blunder';
 
 export const QUALITY_INFO: Record<Quality, { label: string; symbol: string; color: string }> = {
   brilliant: { label: 'Brillant', symbol: '!!', color: '#1baca6' },
   best: { label: 'Meilleur', symbol: '★', color: '#5c8bb0' },
   good: { label: 'Bon', symbol: '✓', color: '#81b64c' },
+  book: { label: 'Théorique', symbol: '≡', color: '#a88865' },
   inaccuracy: { label: 'Imprécision', symbol: '?!', color: '#e6b400' },
   mistake: { label: 'Erreur', symbol: '?', color: '#e58f2a' },
   blunder: { label: 'Gaffe', symbol: '??', color: '#ca3431' },

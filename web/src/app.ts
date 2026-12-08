@@ -88,7 +88,7 @@ const REVIEW_TIER = { fast: 1, precise: 2, max: 3 } as const;
 const REVIEW_GO_BOOK = 'nodes 80000 movetime 1000';
 /** Centipions bornés à ±1000 (mat = ±1000), point de vue des Blancs. */
 const cpOf = (s: Score) => (s.type === 'mate' ? (s.value >= 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, s.value)));
-const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const shortDate = (ms: number) => {
   const d = new Date(ms);
@@ -601,6 +601,8 @@ export class App {
 
   private qualityOf(n: MoveNode): Quality | undefined {
     if (!n.parent) return;
+    // Coup de théorie : la position obtenue figure dans la base d'ouvertures (comme « Théorique » sur Chess.com).
+    if (this.book[positionKey(n.fen)] && n.ply <= this.bookPly()) return 'book';
     const before = this.evalOf(n.parent.fen);
     const after = this.evalOf(n.fen);
     if (!before || !after || before.depth < MIN_Q_DEPTH || after.depth < MIN_Q_DEPTH) return;

@@ -55,6 +55,7 @@ const emptyCounts = (): Record<Quality, number> => ({
   brilliant: 0,
   best: 0,
   good: 0,
+  book: 0,
   inaccuracy: 0,
   mistake: 0,
   blunder: 0,
