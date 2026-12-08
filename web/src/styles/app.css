@@ -4240,17 +4240,17 @@ body[data-view='home'] .bubble .speak {
   display: none;
 }
 body[data-view='home'] .bubble .avatar {
-  width: 54px;
-  height: 54px;
-  flex: none;
+  --as: 54px;
+}
+
+/* Disque du coach partout : visage centré sur un fond teinté de sa couleur */
+.avatar {
   border-radius: 50%;
   overflow: hidden;
   background: color-mix(in srgb, var(--ac) 22%, var(--surface));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 30%, transparent);
 }
-body[data-view='home'] .bubble .avatar img {
-  width: 100%;
-  height: 100%;
+.avatar img {
   object-fit: cover;
   object-position: center;
 }
