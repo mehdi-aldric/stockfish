@@ -4342,3 +4342,22 @@ body[data-mode='setup'] .cap-bar {
 #players {
   display: none !important;
 }
+/* Résultat de la partie, au bout de chaque barre de joueur */
+.cap-res {
+  order: 9;
+  margin-left: auto;
+  flex: none;
+  min-width: 26px;
+  height: 20px;
+  padding: 0 7px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 800 12.5px var(--font-data);
+}
+.cap-res.win {
+  background: var(--accent);
+  color: var(--accent-text);
+}

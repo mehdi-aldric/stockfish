@@ -937,7 +937,10 @@ export class App {
         )
         .join('');
       const adv = side === 'white' ? diff : -diff;
-      return `${name ? `<span class="cap-name">${esc(name)}${elo ? ` <small>${esc(elo)}</small>` : ''}</span>` : ''}<span class="cap-p">${groups}</span>${adv > 0 ? `<span class="cap-adv">+${adv}</span>` : ''}`;
+      const R = h.Result;
+      const score = R === '1-0' ? (side === 'white' ? '1' : '0') : R === '0-1' ? (side === 'black' ? '1' : '0') : R === '1/2-1/2' ? '½' : '';
+      const res = score ? `<span class="cap-res ${score === '1' ? 'win' : ''}" title="Résultat">${score}</span>` : '';
+      return `${res}${name ? `<span class="cap-name">${esc(name)}${elo ? ` <small>${esc(elo)}</small>` : ''}</span>` : ''}<span class="cap-p">${groups}</span>${adv > 0 ? `<span class="cap-adv">+${adv}</span>` : ''}`;
     };
     const topSide: Color = this.orientation === 'white' ? 'black' : 'white';
     top.innerHTML = bar(topSide);
