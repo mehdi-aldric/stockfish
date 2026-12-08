@@ -299,7 +299,7 @@ export class App {
   start(): void {
     $('#settings-btn').innerHTML = icons.settings;
     $('#back-btn').innerHTML = `${icons.back}<span>Bilan</span>`;
-    for (const el of document.querySelectorAll<HTMLElement>('.tb-ic')) el.innerHTML = icons[el.dataset.icon as keyof typeof icons];
+    for (const el of document.querySelectorAll<HTMLElement>('.tb-ic, .chip-btn [data-icon]')) el.innerHTML = icons[el.dataset.icon as keyof typeof icons];
     $('#games-btn').innerHTML = icons.download;
     void loadOpenings().then(b => (this.book = b));
     applyBoardStyle(this.s.boardTheme, this.s.pieceSet);

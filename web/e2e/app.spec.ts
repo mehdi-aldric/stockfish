@@ -43,13 +43,16 @@ test('Analyse : menu Outils → Placer les pièces → retour', async ({ page })
   const errors = await setup(page);
   await open(page);
   await page.locator('#tabbar [data-view="analysis"]').click();
-  await expect(page.locator('#mode-bar')).toBeHidden();
-  await page.getByRole('button', { name: 'Plus d’outils' }).click();
-  await page.locator('#io-dialog .hr', { hasText: 'Placer les pièces' }).click();
-  await expect(page.locator('#mode-bar')).toBeVisible();
+  // Accès direct au-dessus de l'échiquier…
+  await page.locator('#mode-bar .mode-go', { hasText: 'Placer les pièces' }).click();
   await expect(page.locator('#mode-label')).toHaveText('Placer les pièces');
   await page.getByRole('button', { name: 'Revenir à l’analyse' }).click();
-  await expect(page.locator('#mode-bar')).toBeHidden();
+  await expect(page.locator('#mode-label')).toBeHidden();
+  // … et par le menu Outils.
+  await page.getByRole('button', { name: 'Plus d’outils' }).click();
+  await page.locator('#io-dialog .hr', { hasText: 'Placer les pièces' }).click();
+  await expect(page.locator('#mode-label')).toHaveText('Placer les pièces');
+  await expect(page.locator('#mode-bar .mode-go').first()).toBeHidden();
   expect(errors).toEqual([]);
 });
 

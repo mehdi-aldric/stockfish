@@ -3942,8 +3942,43 @@ body[data-mode='setup'] .cap-bar {
   border-radius: 14px;
   background: var(--surface);
 }
-body[data-view='analysis']:not([data-mode='analysis']):not(.matching) .mode-bar {
+body[data-view='analysis']:not(.matching) .mode-bar {
   display: flex;
+}
+body[data-mode='analysis'] .mode-bar {
+  padding: 0;
+  border: 0;
+  background: none;
+  gap: 8px;
+}
+body[data-mode='analysis'] .mode-bar-t,
+body[data-mode='analysis'] .mode-exit,
+body:not([data-mode='analysis']) .mode-go {
+  display: none;
+}
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: 700 13.5px var(--font-body);
+  box-shadow: 0 2px 0 var(--edge);
+}
+.chip-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.chip-btn [data-icon] {
+  display: inline-grid;
+}
+.chip-btn svg {
+  width: 18px;
+  height: 18px;
 }
 .mode-bar-t {
   flex: 1;
@@ -4288,4 +4323,8 @@ details.adv > summary small {
 }
 .th-info .th-look b {
   color: var(--text);
+}
+.mode-bar .chip-btn {
+  flex: none;
+  white-space: nowrap;
 }
