@@ -70,6 +70,17 @@ web/
   Chaque position est analysée « à neuf » (`ucinewgame`) : relancer donne le
   même bilan. Si le navigateur refusait l'appel direct, l'app passe par le relais
   `api/proxy.js` (fonction Vercel, limité à api.chess.com et lichess.org).
+* **Explication des coups (coach)** : pour chaque coup classé, une carte dit
+  pourquoi en français (pièce en prise, fourchette, clouage, mat permis ou
+  manqué, matériel gagné ou perdu, menace, développement…), avec l'évaluation
+  avant → après et des étiquettes de motifs. Boutons : **Meilleur coup** (la
+  ligne du moteur rejouée automatiquement sur l'échiquier), **Pourquoi ?** (la
+  réponse de l'adversaire), **Réessayer** (on revient avant la faute, la
+  réponse du moteur est masquée, on cherche un meilleur coup, avec Indice et
+  Solution) et navigation entre **moments clés** (fautes et coups
+  remarquables ; seulement les vôtres pour une partie importée avec votre
+  pseudo). Tout est calculé sur l'appareil à partir des lignes du moteur
+  (`src/chess/explain.ts`), sans IA extérieure. Désactivable dans les réglages.
 * **Apparence** : échiquiers Bois/Vert/Bleu/Marbre, pièces Classique (cburnett),
   Merida, Chessnut, Fantasy (licences dans `public/pieces/LICENSES.md`), sons
   synthétisés (Web Audio, désactivables), thème sombre.

@@ -33,6 +33,8 @@ export interface Settings {
   serverUrl: string;
   /** Utiliser la base d'évaluations cloud de Lichess pour l'ouverture. */
   cloudEval: boolean;
+  /** Explication des coups (coach). */
+  coach: boolean;
   chesscomUser: string;
   lichessUser: string;
   gamesSource: 'chesscom' | 'lichess' | 'text';
@@ -64,6 +66,7 @@ export const DEFAULTS: Settings = {
   scale: 'chesscom',
   serverUrl: import.meta.env?.VITE_ANALYSIS_SERVER ?? '',
   cloudEval: true,
+  coach: true,
   chesscomUser: '',
   lichessUser: '',
   gamesSource: 'chesscom',

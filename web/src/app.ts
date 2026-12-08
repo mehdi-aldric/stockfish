@@ -42,6 +42,7 @@ import { type Cursor, type OnlineGame, SOURCE_LABEL, SourceError, fetchGames, fe
 import { ELO_SLOPE, type ReviewMove, summarize } from './chess/review';
 import { ReviewPool, poolSize } from './engine/pool';
 import { type RemoteEval, cloudEval, serverAnalyse, serverHealth } from './engine/remote';
+import { type Explanation, explainMove, fmtScore } from './chess/explain';
 import { icons } from './ui/icons';
 import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
 import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardStyle, pieceUrl } from './ui/themes';
@@ -73,6 +74,12 @@ type RevEval = PositionEval & { tier: number; pv?: string[]; second?: Score };
 const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 /** Profondeur minimale pour juger un coup. */
 const MIN_Q_DEPTH = 10;
+/** Coups à revoir : fautes et coups manqués. */
+const FAULTS = new Set<Quality>(['inaccuracy', 'mistake', 'miss', 'blunder']);
+/** Moments clés : fautes et coups remarquables. */
+const KEY_MOMENTS = new Set<Quality>([...FAULTS, 'brilliant', 'great']);
+/** Coups qui réussissent l'exercice « Réessayer ». */
+const RETRY_OK = new Set<Quality>(['brilliant', 'great', 'best', 'excellent']);
 /**
  * Budget de l'analyse de partie, identique pour chaque position (comme Lichess,
  * qui donne un nombre fixe de nœuds) : les évaluations restent comparables
@@ -163,7 +170,29 @@ export class App {
     user: '',
   };
   /** Aperçu d'une ligne du moteur (affichée sur l'échiquier sans être jouée). */
-  private preview: { fen: string; uci: string[]; sans: string[]; fens: string[]; idx: number } | null = null;
+  private preview: {
+    fen: string;
+    uci: string[];
+    sans: string[];
+    fens: string[];
+    idx: number;
+    title?: string;
+    /** Lecture automatique en cours. */
+    auto?: number;
+  } | null = null;
+  /** Camp du joueur pour une partie importée (moments clés à revoir en priorité). */
+  private mySide: Color | null = null;
+  /** Mode « Réessayer » : retrouver un meilleur coup après une faute. */
+  private retry: {
+    parentId: number;
+    origId: number;
+    known: Set<number>;
+    tryId?: number;
+    state: 'wait' | 'check' | 'ok' | 'ko';
+    q?: Quality;
+  } | null = null;
+  private coachCache = new Map<string, Explanation | null>();
+  private coachShownFor = -1;
 
   constructor() {
     const saved = loadJSON<{ game: ReturnType<Game['toJSON']>; orientation: Color; headers?: Record<string, string> }>('game');
@@ -232,6 +261,7 @@ export class App {
       best: { key: 'sf1', color: '#15781B', opacity: 0.85, lineWidth: 13 },
       second: { key: 'sf2', color: '#1f6fb2', opacity: 0.55, lineWidth: 8 },
       third: { key: 'sf3', color: '#1f6fb2', opacity: 0.4, lineWidth: 6 },
+      alt: { key: 'alt', color: '#7fa650', opacity: 0.6, lineWidth: 10 },
     });
 
     // Placement au toucher : on détecte un « tap » (sans glisser) sur une case.
@@ -376,6 +406,7 @@ export class App {
   private afterPositionChange(): void {
     this.closePreview(false);
     this.hintSq = null;
+    this.trackRetry();
     this.persist();
     this.syncBoard();
     this.renderMoves();
@@ -475,6 +506,7 @@ export class App {
       <div class="opening" id="opening"></div>
       <div class="moves" id="moves"></div>
       <div id="varbar" class="varbar"></div>
+      <div id="coach" class="coach card" hidden aria-live="polite"></div>
       <div id="preview" class="preview card" hidden></div>
       ${playOpts}
       <div class="card engine">
@@ -604,6 +636,7 @@ export class App {
     const active = el.querySelector<HTMLElement>('.active');
     if (active) el.scrollLeft = active.offsetLeft - el.clientWidth / 2 + active.offsetWidth / 2;
     this.renderVarbar();
+    this.renderCoach();
     this.renderGraph();
     this.renderPlayers();
     this.renderSummary();
@@ -1095,6 +1128,7 @@ export class App {
         ).join('')}
       </div>
       <p class="muted small">Touchez un nombre pour aller au coup suivant de ce type.</p>
+      ${this.s.coach && this.keyMoments().length ? `<button class="btn primary wide sum-coach" data-action="coach-first">Revoir les ${this.keyMoments().length} moments clés ›</button>` : ''}
       <div class="sum-actions">
         <button class="btn" data-action="summary-redo">Relancer l'analyse</button>
         <button class="btn" data-action="summary-close">Masquer le bilan</button>
@@ -1227,6 +1261,8 @@ export class App {
     this.preview = null;
     this.game = game;
     this.game.toStart();
+    this.mySide = color;
+    this.retry = null;
     this.engine?.newGame();
     if (color && this.orientation !== color) this.flip();
     $<HTMLDialogElement>('#games-dialog').close();
@@ -1313,6 +1349,308 @@ export class App {
     });
   }
 
+  // ───────────────────────── Coach : explication des coups ─────────────────────────
+
+  /** Ligne du moteur connue pour une position (revue, sinon analyse en direct). */
+  private pvOf(fen: string): string[] {
+    const r = this.revEvals.get(evKey(fen));
+    if (r?.pv?.length) return r.pv;
+    if (this.linesFen === fen) {
+      const l = this.lines.get(1);
+      if (l?.info.pv.length) return l.info.pv;
+    }
+    const b = this.evalOf(fen)?.best;
+    return b ? [b] : [];
+  }
+
+  private explanationOf(n: MoveNode, q: Quality): Explanation | null {
+    const p = n.parent!;
+    const before = this.evalOf(p.fen);
+    const after = this.evalOf(n.fen);
+    if (!before || !after) return null;
+    const bestPv = this.pvOf(p.fen);
+    if (!bestPv.length && before.best) bestPv.push(before.best);
+    const afterPv = this.pvOf(n.fen);
+    const key = [n.id, q, before.score.value, after.score.value, bestPv.slice(0, 4).join(), afterPv.slice(0, 4).join(), this.s.lang].join('|');
+    if (this.coachCache.has(key)) return this.coachCache.get(key)!;
+    let opening: string | undefined;
+    if (q === 'book') {
+      const fens: string[] = [];
+      for (let c: MoveNode | null = n; c; c = c.parent) fens.push(c.fen);
+      opening = findOpening(this.book, fens)?.name;
+    }
+    let e: Explanation | null = null;
+    try {
+      e = explainMove({ fenBefore: p.fen, uci: n.uci, quality: q, before: before.score, after: after.score, bestPv, afterPv, lang: this.s.lang, opening });
+    } catch {
+      e = null;
+    }
+    if (this.coachCache.size > 300) this.coachCache.clear();
+    this.coachCache.set(key, e);
+    return e;
+  }
+
+  /** Texte avec coups en gras (**Cf3**) → HTML sûr. */
+  private rich(t: string): string {
+    return esc(t).replace(/\*\*(.+?)\*\*/g, '<b class="san">$1</b>');
+  }
+
+  /** Coups de la ligne principale qui méritent d'être revus. */
+  private keyMoments(): MoveNode[] {
+    const out: MoveNode[] = [];
+    for (let n = this.game.root.children[0]; n; n = n.children[0]) {
+      const q = this.qualityOf(n);
+      if (!q || !KEY_MOMENTS.has(q)) continue;
+      if (this.mySide && this.turnOf(n.parent!.fen) !== this.mySide && q !== 'blunder') continue;
+      out.push(n);
+    }
+    return out;
+  }
+
+  private renderCoach(): void {
+    const el = $('#coach');
+    if (!el) return;
+    const hide = () => {
+      el.hidden = true;
+      el.innerHTML = '';
+      this.coachShownFor = -1;
+    };
+    document.body.classList.toggle('retrying', !!this.retry && this.retry.state !== 'ok' && this.retry.state !== 'ko');
+    if (this.mode !== 'analysis' || !this.s.coach) return hide();
+    if (this.retry) {
+      const was = this.retry.state;
+      this.judgeRetry();
+      if (was !== this.retry.state) {
+        document.body.classList.toggle('retrying', false);
+        this.updateArrows();
+      }
+      return this.renderRetry(el);
+    }
+    const n = this.game.cur;
+    if (!n.parent) return hide();
+    const q = this.qualityOf(n);
+    if (!q) return hide();
+    const e = this.explanationOf(n, q);
+    if (!e) return hide();
+    const info = QUALITY_INFO[q];
+    const before = this.evalOf(n.parent.fen)!;
+    const after = this.evalOf(n.fen)!;
+    const fault = FAULTS.has(q);
+    const moments = this.keyMoments();
+    const prev = [...moments].reverse().find(m => m.ply < n.ply);
+    const next = moments.find(m => m.ply > n.ply);
+    const reviewing = !!this.review;
+    el.style.setProperty('--qc', info.color);
+    el.classList.toggle('in', this.coachShownFor !== n.id);
+    this.coachShownFor = n.id;
+    el.innerHTML = `
+      <div class="coach-head">
+        <span class="coach-badge" aria-hidden="true">${info.symbol}</span>
+        <div class="coach-title">${this.rich(e.title)}</div>
+        <span class="coach-eval" title="Évaluation avant → après">${fmtScore(before.score)} → ${fmtScore(after.score)}</span>
+      </div>
+      ${e.lines.map(l => `<p>${this.rich(l)}</p>`).join('')}
+      ${e.tags.length ? `<div class="coach-tags">${e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="coach-actions">
+        ${e.bestLine ? `<button class="btn ${fault ? 'primary' : ''}" data-action="coach-best">${icons.play}<span>Meilleur coup</span></button>` : ''}
+        ${e.afterLine?.length ? `<button class="btn" data-action="coach-after"><span>${fault ? 'Pourquoi ?' : 'La suite'}</span></button>` : ''}
+        ${fault && !reviewing ? `<button class="btn" data-action="coach-retry">${icons.undo}<span>Réessayer</span></button>` : ''}
+      </div>
+      ${
+        moments.length
+          ? `<div class="coach-nav">
+        <button class="chip" data-action="coach-prev" ${prev ? '' : 'disabled'}>‹ Moment clé</button>
+        <span class="muted small">${moments.length} moment${moments.length > 1 ? 's' : ''} clé${moments.length > 1 ? 's' : ''}${this.mySide ? ' (vous)' : ''}</span>
+        <button class="chip" data-action="coach-next" ${next ? '' : 'disabled'}>Moment clé ›</button>
+      </div>`
+          : ''
+      }`;
+    el.hidden = false;
+  }
+
+  /** Carte du mode « Réessayer ». */
+  private renderRetry(el: HTMLElement): void {
+    const r = this.retry!;
+    const orig = this.game.node(r.origId);
+    const parent = this.game.node(r.parentId);
+    if (!orig || !parent) {
+      this.retry = null;
+      el.hidden = true;
+      return;
+    }
+    const side = this.turnOf(parent.fen) === 'white' ? 'les Blancs' : 'les Noirs';
+    const playedSan = `<b class="san">${esc(localizeSan(orig.san, this.s.lang))}</b>`;
+    let head = '';
+    let body = '';
+    let actions = '';
+    let color = '#5c8bb0';
+    let symbol = '?';
+    if (r.state === 'wait') {
+      head = `À vous : trouvez mieux que ${playedSan}`;
+      body = `<p>Jouez un coup pour ${side} sur l'échiquier.</p>`;
+      actions = `<button class="btn" data-action="retry-hint">${icons.bulb}<span>Indice</span></button>
+        <button class="btn" data-action="retry-solution"><span>Solution</span></button>
+        <button class="btn" data-action="retry-cancel"><span>Annuler</span></button>`;
+    } else if (r.state === 'check') {
+      head = 'Vérification de votre coup…';
+      body = this.s.engineOn ? '<p class="muted">Le moteur évalue votre coup.</p>' : '<p>Activez le moteur pour vérifier votre coup.</p>';
+      actions = `<button class="btn" data-action="retry-again">${icons.undo}<span>Autre coup</span></button>`;
+    } else {
+      const tried = r.tryId !== undefined ? this.game.node(r.tryId) : orig;
+      const ok = r.state === 'ok';
+      const info = QUALITY_INFO[r.q ?? 'good'];
+      color = ok ? '#7fa650' : info.color;
+      symbol = ok ? '✓' : info.symbol;
+      const san = `<b class="san">${esc(localizeSan(tried?.san ?? '', this.s.lang))}</b>`;
+      head = ok ? `Bravo ! ${san} : ${info.label.toLowerCase()}` : tried === orig ? `C'est le coup de la partie` : `${san} : ${info.label.toLowerCase()}`;
+      body = ok
+        ? `<p>${r.q === 'best' ? "C'est le meilleur coup." : 'Bien mieux que le coup de la partie.'}</p>`
+        : `<p>Ce n'est pas encore ça. Cherchez un autre coup.</p>`;
+      actions = ok
+        ? `<button class="btn primary" data-action="retry-cancel"><span>Continuer</span></button>
+           <button class="btn" data-action="coach-next"><span>Moment clé suivant ›</span></button>`
+        : `<button class="btn primary" data-action="retry-again">${icons.undo}<span>Réessayer</span></button>
+           <button class="btn" data-action="retry-solution"><span>Solution</span></button>
+           <button class="btn" data-action="retry-cancel"><span>Abandonner</span></button>`;
+    }
+    el.style.setProperty('--qc', color);
+    el.classList.toggle('in', this.coachShownFor !== -2 - r.state.length);
+    this.coachShownFor = -2 - r.state.length;
+    el.innerHTML = `
+      <div class="coach-head"><span class="coach-badge" aria-hidden="true">${symbol}</span>
+        <div class="coach-title">${head}</div></div>
+      ${body}
+      <div class="coach-actions">${actions}</div>`;
+    el.hidden = false;
+  }
+
+  /** Suit le coup joué pendant « Réessayer » et le juge dès que son évaluation est connue. */
+  private trackRetry(): void {
+    const r = this.retry;
+    if (!r) return;
+    const cur = this.game.cur;
+    if (cur.id === r.parentId) {
+      r.state = 'wait';
+      return;
+    }
+    if (cur.parent?.id !== r.parentId) {
+      // L'utilisateur est allé ailleurs : on quitte l'exercice.
+      this.dropTry();
+      this.retry = null;
+      return;
+    }
+    if (r.tryId !== cur.id) {
+      r.tryId = cur.id;
+      r.state = 'check';
+      r.q = undefined;
+    }
+    this.judgeRetry();
+  }
+
+  private judgeRetry(): void {
+    const r = this.retry;
+    if (!r || r.state !== 'check' || r.tryId === undefined) return;
+    const n = this.game.node(r.tryId)!;
+    const best = this.evalOf(this.game.node(r.parentId)!.fen)?.best;
+    const q: Quality | undefined = n.uci === best ? 'best' : n.id === r.origId ? this.qualityOf(n) ?? 'mistake' : this.qualityOf(n);
+    if (!q) return;
+    r.q = q;
+    r.state = RETRY_OK.has(q) ? 'ok' : 'ko';
+    if (this.s.sounds) playSound(r.state === 'ok' ? 'end' : 'check');
+  }
+
+  /** Retire le coup d'essai s'il a été créé pour l'exercice. */
+  private dropTry(): void {
+    const r = this.retry;
+    if (!r || r.tryId === undefined || r.known.has(r.tryId)) return;
+    const n = this.game.node(r.tryId);
+    if (n) this.game.remove(n);
+    r.tryId = undefined;
+  }
+
+  private coachAction(a: string): void {
+    const n = this.game.cur;
+    switch (a) {
+      case 'coach-best': {
+        const p = n.parent;
+        if (!p) return;
+        const pv = this.pvOf(p.fen);
+        this.openLine(p.fen, pv.slice(0, 10), 0, 'Meilleur coup', true);
+        return;
+      }
+      case 'coach-after': {
+        const q = this.qualityOf(n);
+        const pv = this.pvOf(n.fen);
+        this.openLine(n.fen, pv.slice(0, 10), 0, q && FAULTS.has(q) ? 'La réponse de l\'adversaire' : 'La suite', true);
+        return;
+      }
+      case 'coach-retry': {
+        const p = n.parent;
+        if (!p) return;
+        this.retry = { parentId: p.id, origId: n.id, known: new Set(p.children.map(c => c.id)), state: 'wait' };
+        this.game.goto(p.id);
+        this.afterPositionChange();
+        return;
+      }
+      case 'coach-next':
+      case 'coach-prev': {
+        if (this.retry) {
+          const orig = this.retry.origId;
+          this.dropTry();
+          this.retry = null;
+          this.game.goto(orig);
+        }
+        const m = this.keyMoments();
+        const cur = this.game.cur;
+        const t = a === 'coach-next' ? m.find(x => x.ply > cur.ply) : [...m].reverse().find(x => x.ply < cur.ply);
+        if (t) {
+          this.game.goto(t.id);
+          this.thinking = false;
+        }
+        this.afterPositionChange();
+        return;
+      }
+      case 'retry-hint': {
+        const r = this.retry;
+        const best = r && this.evalOf(this.game.node(r.parentId)!.fen)?.best;
+        if (!best) return this.toast('Indice indisponible');
+        this.hintSq = best.slice(0, 2) as Key;
+        this.syncBoard();
+        return;
+      }
+      case 'retry-solution': {
+        const r = this.retry;
+        if (!r) return;
+        const p = this.game.node(r.parentId)!;
+        this.dropTry();
+        this.game.goto(p.id);
+        r.state = 'wait';
+        r.tryId = undefined;
+        this.afterPositionChange();
+        this.openLine(p.fen, this.pvOf(p.fen).slice(0, 10), 0, 'Solution', true);
+        return;
+      }
+      case 'retry-again': {
+        const r = this.retry;
+        if (!r) return;
+        this.dropTry();
+        this.game.goto(r.parentId);
+        r.state = 'wait';
+        this.afterPositionChange();
+        return;
+      }
+      case 'retry-cancel': {
+        const r = this.retry;
+        if (!r) return;
+        this.dropTry();
+        this.retry = null;
+        this.game.goto(r.origId);
+        this.afterPositionChange();
+        return;
+      }
+    }
+  }
+
   /** Choix entre variantes au coup courant + promouvoir / supprimer. */
   private renderVarbar(): void {
     const el = $('#varbar');
@@ -1330,7 +1668,7 @@ export class App {
         )
         .join('')}</div>`;
     }
-    if (cur.parent && !g.isMainline(cur)) {
+    if (cur.parent && !g.isMainline(cur) && !this.retry) {
       html += `<div class="var-actions"><span class="lbl">Variante</span>
         <button class="chip" data-action="var-promote">★ Ligne principale</button>
         <button class="chip danger" data-action="var-delete">${icons.trash}<span>Supprimer</span></button></div>`;
@@ -1344,19 +1682,54 @@ export class App {
   private openPreview(multipv: number, idx = 0): void {
     const l = this.lines.get(multipv);
     if (!l || !l.sans.length) return;
-    const fen = this.game.fen;
-    const uci = l.info.pv.slice(0, l.sans.length);
+    this.openLine(this.game.fen, l.info.pv.slice(0, l.sans.length), idx);
+  }
+
+  /** Aperçu d'une ligne depuis `fen` (sur l'échiquier, sans toucher à la partie). */
+  private openLine(fen: string, uci: string[], idx = 0, title?: string, auto = false): void {
     const fens: string[] = [];
+    const sans: string[] = [];
     const c = new Chess(fen);
     for (const u of uci) {
-      c.move(parseUci(u)!);
+      const m = parseUci(u);
+      if (!m) break;
+      try {
+        sans.push(c.move(m).san);
+      } catch {
+        break;
+      }
       fens.push(c.fen());
     }
-    this.preview = { fen, uci, sans: l.sans, fens, idx };
+    if (!sans.length) return;
+    this.stopAuto();
+    this.preview = { fen, uci: uci.slice(0, sans.length), sans, fens, idx, title };
+    if (auto && sans.length > 1) {
+      const pv = this.preview;
+      pv.auto = window.setInterval(() => {
+        if (this.preview !== pv || pv.idx >= pv.uci.length - 1) return this.stopAuto();
+        pv.idx++;
+        if (this.s.sounds) playSound(soundForSan(pv.sans[pv.idx], false));
+        this.renderPreview();
+      }, 1100);
+    }
     this.renderPreview();
   }
 
+  private stopAuto(): void {
+    if (this.preview?.auto) {
+      clearInterval(this.preview.auto);
+      this.preview.auto = undefined;
+      if ($('#preview')) this.renderPreviewHead();
+    }
+  }
+
+  private renderPreviewHead(): void {
+    const btn = document.querySelector<HTMLElement>('#preview [data-action="pv-auto"]');
+    if (btn) btn.innerHTML = this.preview?.auto ? `${icons.pause}` : `${icons.play}`;
+  }
+
   private closePreview(render = true): void {
+    this.stopAuto();
     const had = !!this.preview;
     this.preview = null;
     if (render && had) {
@@ -1388,7 +1761,9 @@ export class App {
           white = !white;
         });
         el.innerHTML = `
-          <div class="preview-head"><strong>Aperçu de la ligne</strong>
+          <div class="preview-head"><strong>${esc(pv.title ?? 'Aperçu de la ligne')}</strong>
+            <span class="grow"></span>
+            ${pv.uci.length > 1 ? `<button class="icon-btn" data-action="pv-auto" aria-label="Lecture automatique">${pv.auto ? icons.pause : icons.play}</button>` : ''}
             <button class="icon-btn" data-action="pv-close" aria-label="Fermer l'aperçu">${icons.close}</button></div>
           <div class="moves pv-moves">${moves}</div>
           <div class="btn-row">
@@ -1406,6 +1781,7 @@ export class App {
   }
 
   private previewStep(a: 'first' | 'back' | 'forward' | 'last'): void {
+    this.stopAuto();
     const pv = this.preview!;
     if (a === 'back' && pv.idx === 0) return this.closePreview();
     if (a === 'first') pv.idx = 0;
@@ -1417,7 +1793,11 @@ export class App {
 
   private playPreview(): void {
     const pv = this.preview;
-    if (!pv || pv.fen !== this.game.fen) return this.closePreview();
+    if (!pv) return;
+    // Ligne partant de la position d'avant le coup (meilleur coup) : on y revient d'abord.
+    if (pv.fen !== this.game.fen && this.game.cur.parent?.fen === pv.fen) this.game.goto(this.game.cur.parent.id);
+    if (pv.fen !== this.game.fen) return this.closePreview();
+    this.stopAuto();
     this.preview = null;
     for (const u of pv.uci.slice(0, pv.idx + 1)) if (!this.game.play(u)) break;
     this.afterPositionChange();
@@ -1702,7 +2082,8 @@ export class App {
     if (!this.cg) return;
     const shapes: DrawShape[] = [];
     if (this.preview) return;
-    if (this.mode === 'analysis' && this.s.arrows && this.s.engineOn && this.linesFen === this.game.fen) {
+    const hideAnswer = !!this.retry && (this.retry.state === 'wait' || this.retry.state === 'check');
+    if (this.mode === 'analysis' && this.s.arrows && this.s.engineOn && this.linesFen === this.game.fen && !hideAnswer) {
       const brushes = ['best', 'second', 'third'];
       const best = this.lines.get(1);
       for (let i = Math.min(3, this.s.multipv); i >= 1; i--) {
@@ -1721,6 +2102,12 @@ export class App {
     }
     const last = this.game.lastMove;
     const q = last && (this.mode === 'analysis' || this.game.chess().isGameOver()) ? this.qualityOf(last) : undefined;
+    // Après une faute : le coup qu'il fallait jouer, en flèche verte pâle (comme le coach de Chess.com).
+    if (last && q && FAULTS.has(q) && this.s.coach && !this.retry) {
+      const best = this.evalOf(last.parent!.fen)?.best;
+      const m = best && best !== last.uci ? parseUci(best) : null;
+      if (m) shapes.push({ orig: m.from as CgKey, dest: m.to as CgKey, brush: 'alt' });
+    }
     if (last && q) {
       const { color, symbol } = QUALITY_INFO[q];
       shapes.push({
@@ -1932,6 +2319,10 @@ export class App {
             ['max', 'Max'],
           ])}</div>
           <p class="muted small">Même budget pour chaque position, réparti sur ${poolSize(this.device)} moteur${poolSize(this.device) > 1 ? 's' : ''} en parallèle : Rapide 250 000 positions examinées, Précise 700 000 (proche de Lichess), Max 2,5 millions. Les coups de théorie sont évalués très vite.</p>
+          <div class="row"><span class="lbl">Explication des coups</span>${seg('coach', String(s.coach), [
+            ['true', 'Oui'],
+            ['false', 'Non'],
+          ])}</div>
           <div class="row"><span class="lbl">Barème des coups</span>${seg('scale', s.scale, [
             ['chesscom', 'Chess.com'],
             ['lichess', 'Lichess'],
@@ -2278,6 +2669,14 @@ export class App {
         this.save();
         this.markSeg(el);
         break;
+      case 'coach':
+        e.preventDefault();
+        s.coach = v === 'true';
+        this.save();
+        this.markSeg(el);
+        this.renderCoach();
+        this.updateArrows();
+        break;
       case 'cloud-eval':
         e.preventDefault();
         s.cloudEval = v === 'true';
@@ -2400,7 +2799,30 @@ export class App {
       case 'line-preview':
         this.openPreview(Number(el.dataset.i));
         break;
+      case 'pv-auto': {
+        const pv = this.preview;
+        if (!pv) break;
+        if (pv.auto) this.stopAuto();
+        else this.openLine(pv.fen, pv.uci, pv.idx >= pv.uci.length - 1 ? 0 : pv.idx, pv.title, true);
+        break;
+      }
+      case 'coach-first':
+        this.game.goto(this.game.root.id);
+        this.coachAction('coach-next');
+        break;
+      case 'coach-best':
+      case 'coach-after':
+      case 'coach-retry':
+      case 'coach-next':
+      case 'coach-prev':
+      case 'retry-hint':
+      case 'retry-solution':
+      case 'retry-cancel':
+      case 'retry-again':
+        this.coachAction(a);
+        break;
       case 'pv-goto':
+        this.stopAuto();
         if (this.preview) {
           this.preview.idx = Number(el.dataset.i);
           this.renderPreview();

@@ -157,6 +157,9 @@ export function classifyMove(
   const epBefore = ep(before.score);
   const epAfter = ep(after.score);
   let loss = Math.max(0, epBefore - epAfter);
+  // Le coup choisi par le moteur ne peut pas être une faute : un écart vient
+  // seulement d'évaluations de profondeurs différentes.
+  if (isEngineBest) loss = 0;
   // Mat plus long ou position toujours matée : pas une faute en soi.
   if (before.score.type === 'mate' && after.score.type === 'mate' && Math.sign(before.score.value) === Math.sign(after.score.value))
     loss = 0;
