@@ -45,7 +45,7 @@ const fautes = (k: number) => (k ? plural(k, 'faute') : 'aucune faute');
 
 const CHARLOTTE: Phrases = {
   homeNew: () => 'Importe ta dernière partie : je te montre ce qui a marché, ce qui a coincé, et comment faire mieux.',
-  homeBack: () => 'Content de te revoir ! On reprend ta dernière partie, ou on en importe une autre ?',
+  homeBack: () => 'Contente de te revoir ! On reprend ta dernière partie, ou on en importe une autre ?',
   reviewEmpty: () => 'Choisis une partie : je calcule ta précision, ton Elo estimé, et je te montre les moments clés.',
   reviewing: () => 'Je regarde ta partie coup par coup… Encore quelques secondes.',
   sumNoSide: c => `Côté Blancs, ${fautes(c.w!)} ; côté Noirs, ${fautes(c.b!)}. Tu jouais quel camp ? Je ferai un bilan rien que pour toi.`,
