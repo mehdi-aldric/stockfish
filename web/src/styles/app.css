@@ -2066,14 +2066,6 @@ cg-board square.move-dest:hover {
   height: 48px;
   border-radius: 999px;
 }
-.toolbar .tb-nav .tb-end {
-  width: 32px;
-  color: #8fb0cf;
-}
-.toolbar .tb-nav .tb-end svg {
-  width: 18px;
-  height: 18px;
-}
 .toolbar .tb-nav .tb-step {
   width: 62px;
   touch-action: manipulation;
@@ -2104,9 +2096,6 @@ cg-board square.move-dest:hover {
   .toolbar .tb-nav .tb-step {
     width: 46px;
   }
-  .toolbar .tb-nav .tb-end {
-    width: 28px;
-  }
 }
 .toolbar .tb-tools .icon-btn,
 .toolbar .tb-nav .icon-btn {
@@ -2122,9 +2111,6 @@ cg-board square.move-dest:hover {
   }
   .toolbar .tb-nav .tb-step {
     width: 44px;
-  }
-  .toolbar .tb-nav .tb-end {
-    width: 26px;
   }
 }
 
@@ -3009,11 +2995,28 @@ body[data-view='analysis'] .toolbar {
 .toolbar .tb-btn svg {
   color: var(--text);
 }
+/* Navigation épurée : deux boutons ronds, sans capsule autour. */
 .toolbar .tb-nav {
-  background: var(--surface-2);
+  background: none;
+  padding: 0;
+  gap: 10px;
 }
-.toolbar .tb-nav .tb-end {
-  color: var(--muted);
+.toolbar .tb-nav .tb-step {
+  width: 50px;
+  height: 50px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.toolbar .tb-nav .tb-step svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.4;
+}
+.toolbar .tb-nav .tb-step:active:not(:disabled) {
+  background: var(--border);
+}
+.toolbar .tb-nav .icon-btn:disabled {
+  opacity: 0.35;
 }
 .toolbar .icon-btn:active:not(:disabled),
 .toolbar .tb-btn:active {
