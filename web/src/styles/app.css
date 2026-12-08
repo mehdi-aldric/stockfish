@@ -4361,3 +4361,14 @@ body[data-mode='setup'] .cap-bar {
   background: var(--accent);
   color: var(--accent-text);
 }
+/* Pièces prises dans les exercices */
+.cap-bar.drill-cap {
+  position: static;
+  align-self: center;
+  width: min(var(--board), calc(100vw - 28px));
+  padding: 0 2px;
+  margin: -4px 0;
+}
+.cap-bar.drill-cap:empty {
+  visibility: hidden;
+}

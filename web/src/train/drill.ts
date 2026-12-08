@@ -32,7 +32,7 @@ export class Drill {
   constructor(
     el: HTMLElement,
     private p: DrillPuzzle,
-    private opts: { sounds: boolean; onChange: (s: DrillState) => void },
+    private opts: { sounds: boolean; onChange: (s: DrillState) => void; onPosition?: (fen: string) => void },
   ) {
     this.chess = new Chess(p.fen);
     this.color = this.chess.turn() === 'w' ? 'white' : 'black';
@@ -77,6 +77,7 @@ export class Drill {
   }
 
   private sync(canMove: boolean): void {
+    this.opts.onPosition?.(this.chess.fen());
     const turn = this.chess.turn() === 'w' ? 'white' : 'black';
     const h = this.chess.history({ verbose: true }).at(-1);
     this.cg.set({

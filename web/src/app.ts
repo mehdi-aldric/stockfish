@@ -609,7 +609,8 @@ export class App {
     const page = $('#page');
     this.drill = { kind, id, d: null as unknown as Drill, title, sub, queue, done, say: sayKey };
     page.innerHTML = this.drillHtml();
-    this.drill.d = new Drill($('#drill-board'), p, { sounds: this.s.sounds, onChange: st => this.onDrill(st) });
+    this.drill.d = new Drill($('#drill-board'), p, { sounds: this.s.sounds, onChange: st => this.onDrill(st), onPosition: f => this.renderDrillCaptures(f) });
+    this.renderDrillCaptures(p.fen);
     $('#drill-ui').innerHTML = this.drillUiHtml();
     document.body.classList.add('drilling');
     window.scrollTo({ top: 0 });
@@ -623,7 +624,9 @@ export class App {
           <button class="back-btn show" data-action="drill-exit">${icons.back}<span>Retour</span></button>
           <div class="drill-title"><b>${dr.title}</b><small>${dr.sub}</small></div>
         </div>
+        <div class="cap-bar drill-cap" id="dcap-top"></div>
         <div class="drill-wrap"><div id="drill-board" class="drill-board"></div></div>
+        <div class="cap-bar drill-cap" id="dcap-bot"></div>
         <div id="drill-ui">${this.drillUiHtml()}</div>
       </div>`;
   }
@@ -919,11 +922,18 @@ export class App {
 
   /** Pièces prises et avantage matériel, au-dessus et au-dessous de l'échiquier (façon Chess.com). */
   private renderCaptures(fen: string): void {
-    const top = $('#cap-top');
-    const bot = $('#cap-bot');
+    this.fillCaptures(fen, $('#cap-top'), $('#cap-bot'), this.orientation, this.game.headers);
+  }
+
+  /** Exercices : pièces prises autour de l'échiquier de l'exercice (sans noms). */
+  private renderDrillCaptures(fen: string): void {
+    const d = this.drill?.d;
+    this.fillCaptures(fen, $('#dcap-top'), $('#dcap-bot'), d?.color ?? (fen.split(' ')[1] === 'b' ? 'black' : 'white'), {});
+  }
+
+  private fillCaptures(fen: string, top: HTMLElement | null, bot: HTMLElement | null, orientation: Color, h: Record<string, string>): void {
     if (!top || !bot) return;
     const { taken, diff } = capturedPieces(fen);
-    const h = this.game.headers;
     const named = (n?: string) => (n && n !== '?' ? n : '');
     const bar = (side: Color) => {
       const name = named(side === 'white' ? h.White : h.Black);
@@ -942,9 +952,9 @@ export class App {
       const res = score ? `<span class="cap-res ${score === '1' ? 'win' : ''}" title="Résultat">${score}</span>` : '';
       return `${res}${name ? `<span class="cap-name">${esc(name)}${elo ? ` <small>${esc(elo)}</small>` : ''}</span>` : ''}<span class="cap-p">${groups}</span>${adv > 0 ? `<span class="cap-adv">+${adv}</span>` : ''}`;
     };
-    const topSide: Color = this.orientation === 'white' ? 'black' : 'white';
+    const topSide: Color = orientation === 'white' ? 'black' : 'white';
     top.innerHTML = bar(topSide);
-    bot.innerHTML = bar(this.orientation);
+    bot.innerHTML = bar(orientation);
   }
 
   // ───────────────────────── Modes ─────────────────────────
