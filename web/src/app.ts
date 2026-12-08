@@ -8,7 +8,7 @@ import { Chess, type Square } from 'chess.js';
 import { Game, type MoveNode } from './chess/game';
 import { type OpeningBook, findOpening, loadOpenings, positionKey } from './chess/openings';
 import { type PositionEval, type Quality, QUALITY_ICONS, QUALITY_INFO, classifyMove, expectedPoints, qualityGlyph } from './chess/quality';
-import { COACHES, type CoachId, coachAvatar, coachLabel } from './ui/coaches';
+import { COACHES, COACH_ORDER, type CoachId, coachAvatar, coachLabel } from './ui/coaches';
 import { type Key as SayKey, type Ctx as SayCtx, say, speak, stopSpeaking } from './ui/coachVoice';
 import { Drill, type DrillState } from './train/drill';
 import { drawShareCard, shareCanvas } from './ui/shareCard';
@@ -70,7 +70,7 @@ import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardSty
 type Mode = 'analysis' | 'setup' | 'play';
 /** Onglets de l'app : une question par écran (voir docs/DESIGN.md). */
 type View = 'home' | 'review' | 'analysis' | 'train';
-const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Revue', analysis: 'Analyse', train: 'Entraînement' };
+const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Bilan', analysis: 'Analyse', train: 'Entraînement' };
 /** Partie récente (accueil) : de quoi la rouvrir et afficher son résultat. */
 interface RecentGame {
   id: string;
@@ -286,7 +286,7 @@ export class App {
   }
 
   start(): void {
-    $('#settings-btn').innerHTML = icons.user;
+    $('#settings-btn').innerHTML = icons.settings;
     $('#back-btn').innerHTML = `${icons.back}<span>Bilan</span>`;
     for (const el of document.querySelectorAll<HTMLElement>('.tb-ic')) el.innerHTML = icons[el.dataset.icon as keyof typeof icons];
     $('#games-btn').innerHTML = icons.download;
@@ -372,26 +372,42 @@ export class App {
   private homeHtml(): string {
     const g = this.game;
     const h = g.headers;
-    const cur = g.line().length >= 2 ? this.recent.find(r => r.id === gameId(g)) : undefined;
-    const name = (n?: string, d = '?') => esc(n && n !== '?' ? n : d);
+    const has = g.line().length >= 2;
+    const cur = has ? this.recent.find(r => r.id === gameId(g)) : undefined;
+    const named = (n?: string) => (n && n !== '?' ? n : '');
     const accTxt = (a: number | null | undefined) => (a == null ? '–' : a.toFixed(1).replace('.', ','));
-    const last =
-      g.line().length >= 2
-        ? `<div class="sect">Ta dernière partie</div>
-          <button class="card hero-game" data-action="view" data-view="review">
-            <span class="hg-players"><span><i class="dot w"></i>${name(h.White, 'Blancs')}</span><span><i class="dot b"></i>${name(h.Black, 'Noirs')}</span></span>
-            <span class="hg-res">${esc(h.Result && h.Result !== '*' ? h.Result.replace('1/2-1/2', '½-½') : '–')}</span>
-            ${cur?.acc ? `<span class="hg-acc"><b>${accTxt(cur.acc[0])}</b><b>${accTxt(cur.acc[1])}</b><small>précision</small></span>` : ''}
-            <span class="hg-go">Voir la revue ${icons.chevron}</span>
-          </button>`
+    let last = '';
+    if (has) {
+      const w = named(h.White);
+      const b = named(h.Black);
+      const side = cur?.side ?? this.mySide;
+      const res = h.Result && h.Result !== '*' ? h.Result.replace('1/2-1/2', '½-½') : '';
+      const moves = Math.ceil(g.line().length / 2);
+      const title =
+        w || b
+          ? side
+            ? `Toi contre ${esc((side === 'white' ? b : w) || 'l’adversaire')}`
+            : `${esc(w || 'Blancs')} – ${esc(b || 'Noirs')}`
+          : 'Partie sans nom';
+      const sub = [res, `${moves} coup${moves > 1 ? 's' : ''}`, cur?.date].filter(Boolean).join(' · ');
+      const acc = cur?.acc
+        ? `<span class="lg-acc"><span><small>Blancs</small><b>${accTxt(cur.acc[0])}</b></span><span><small>Noirs</small><b>${accTxt(cur.acc[1])}</b></span></span>`
         : '';
-    const others = this.recent.filter(r => !cur || r.id !== cur.id).slice(0, 8);
+      last = `<button class="card last-game" data-action="view" data-view="review">
+          <span class="lg-k">Ta dernière partie</span>
+          <span class="lg-t">${title}</span>
+          <span class="lg-s">${esc(sub)}</span>
+          ${acc}
+          <span class="lg-go">Voir le bilan ${icons.chevron}</span>
+        </button>`;
+    }
     const resOf = (r: RecentGame) => {
       if (!r.side || !/^(1-0|0-1|1\/2)/.test(r.result)) return { c: 'n', t: '•' };
       if (r.result.startsWith('1/2')) return { c: 'd', t: 'N' };
       const won = (r.result === '1-0') === (r.side === 'white');
       return won ? { c: 'w', t: 'V' } : { c: 'l', t: 'D' };
     };
+    const others = this.recent.filter(r => !cur || r.id !== cur.id).slice(0, 5);
     const list = others.length
       ? `<div class="sect">Parties récentes</div>
         <div class="card list">${others
@@ -406,23 +422,28 @@ export class App {
           })
           .join('')}</div>`
       : '';
+    const coaches = COACH_ORDER.map(
+      id => `<button class="cc ${this.s.coachId === id ? 'on' : ''}" data-action="coach-id" data-v="${id}" aria-pressed="${this.s.coachId === id}" style="--ac:${COACHES[id].color}">
+        ${coachAvatar(id, 72)}
+        <b>Coach ${COACHES[id].name}</b><small>${COACHES[id].style}</small>
+        <q>${COACHES[id].quote}</q>
+        <span class="cc-pick">${this.s.coachId === id ? 'Ton coach ✓' : 'Choisir'}</span>
+      </button>`,
+    ).join('');
     return `
-      <div class="hero">
-        <h1>Revois tes parties<br/>avec un coach.</h1>
-        ${this.coachBubble(this.say(g.line().length >= 2 ? 'homeBack' : 'homeNew'))}
-        <div class="hero-actions">
-          <button class="btn primary" data-action="games">${icons.download}<span>Importer</span></button>
-          <button class="btn" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
-        </div>
-      </div>
+      ${this.coachBubble(this.say(has ? 'homeBack' : 'homeNew'))}
+      <button class="btn primary big wide" data-action="games">${icons.download}<span>Importer une partie</span></button>
+      <button class="link-btn" data-action="games-paste">ou coller un PGN</button>
       ${last}
       ${list}
+      <div class="sect">Les coachs</div>
+      <div class="coach-row">${coaches}</div>
       <div class="sect">Raccourcis</div>
-      <div class="tiles">
-        <button class="tile" data-action="go-play">${icons.play}<b>Jouer contre l'ordi</b><small>Stockfish à ton niveau</small></button>
-        <button class="tile" data-action="go-setup">${icons.start}<b>Placer les pièces</b><small>Une position précise</small></button>
-        <button class="tile" data-action="view" data-view="analysis">${icons.board}<b>Analyse libre</b><small>Le moteur en direct</small></button>
-        <button class="tile" data-action="daily-start">${icons.star}<b>Défi du jour</b><small>${this.daily?.date === dayKey(Date.now()) && this.daily.result ? 'Réussi ✓' : 'Un problème par jour'}</small></button>
+      <div class="chips-row">
+        <button class="pill" data-action="daily-start">${icons.star}<span>Défi du jour${this.daily?.date === dayKey(Date.now()) && this.daily.result ? ' ✓' : ''}</span></button>
+        <button class="pill" data-action="go-play">${icons.play}<span>Jouer contre l’ordi</span></button>
+        <button class="pill" data-action="view" data-view="analysis">${icons.board}<span>Analyse libre</span></button>
+        <button class="pill" data-action="go-setup">${icons.start}<span>Placer les pièces</span></button>
       </div>`;
   }
 
@@ -465,7 +486,7 @@ export class App {
       <div class="streak card">
         <div class="st-n">${icons.bolt}<b>${st.count}</b></div>
         <div class="st-txt"><b>${st.count ? `${st.count} jour${st.count > 1 ? 's' : ''} de suite` : 'Lance ta série'}</b>
-          <small>${st.today ? 'Fait pour aujourd’hui ✓' : st.count ? 'Un exercice aujourd’hui pour continuer' : 'Un exercice ou une revue par jour'}</small></div>
+          <small>${st.today ? 'Fait pour aujourd’hui ✓' : st.count ? 'Un exercice aujourd’hui pour continuer' : 'Un exercice ou un bilan par jour'}</small></div>
         <div class="st-week">${week.map(d => `<span class="${d.on ? 'on' : ''} ${d.key === today ? 'today' : ''}">${d.label}</span>`).join('')}</div>
       </div>
       <div class="card train-main">${dailyCard}</div>
@@ -474,7 +495,7 @@ export class App {
       ${
         n
           ? `<div class="sect">Ta dernière partie</div>
-        <button class="tile wide-tile" data-action="coach-first">${icons.target}<b>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''} à rejouer</b><small>Avec ${coachLabel(this.s.coachId)}, dans la revue</small></button>`
+        <button class="tile wide-tile" data-action="coach-first">${icons.target}<b>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''} à rejouer</b><small>Avec ${coachLabel(this.s.coachId)}, dans le bilan</small></button>`
           : ''
       }
       <div class="sect">Jouer</div>
@@ -621,7 +642,6 @@ export class App {
   private reviewEmptyHtml(): string {
     return `
       <div class="hero">
-        <h1>Comment<br/>j'ai joué ?</h1>
         ${this.coachBubble(this.say('reviewEmpty'))}
         <div class="hero-actions">
           <button class="btn primary" data-action="games">${icons.download}<span>Importer</span></button>
@@ -1549,48 +1569,37 @@ export class App {
     const acc = (a: number | null) => (a === null ? '–' : a.toFixed(1).replace('.', ','));
     const cell = (q: Quality, c: 'white' | 'black') => {
       const n = sum[c].counts[q];
-      return `<button class="sum-n" data-action="jump-q" data-q="${q}" data-c="${c}" ${n ? '' : 'disabled'}>${n}</button>`;
-    };
-    const accCard = (c: 'white' | 'black') => {
-      const me = this.mySide === c;
-      return `<div class="acc-card ${me ? 'me' : ''}">
-        <span class="acc-who"><i class="dot ${c === 'white' ? 'w' : 'b'}"></i>${me ? 'Toi · ' : ''}${name(c === 'white' ? h.White : h.Black, c === 'white' ? 'Blancs' : 'Noirs')}</span>
-        <b class="sum-acc">${acc(sum[c].accuracy)}</b>
-        <span class="acc-elo">Elo estimé <b>${sum[c].elo ?? '–'}</b></span>
-      </div>`;
+      return `<button class="sum-n ${n ? 'has' : ''}" data-action="jump-q" data-q="${q}" data-c="${c}" ${n ? '' : 'disabled'}>${n}</button>`;
     };
     const n = this.s.coach ? this.keyMoments().length : 0;
     const quote = this.summaryText(moves, c => sum[c].accuracy);
     this.lastSum = { sum, quote };
+    const nm = (c: Color) => name(c === 'white' ? h.White : h.Black, c === 'white' ? 'Blancs' : 'Noirs');
+    const player = (c: Color) => {
+      const me = this.mySide === c;
+      return `<button class="rep-pl ${me ? 'me' : ''}" data-action="my-side" data-v="${c}" aria-pressed="${me}">
+        <span class="rep-av ${c === 'white' ? 'w' : 'b'}">${nm(c).charAt(0).toUpperCase()}</span><span class="rep-nm">${me ? 'Toi' : nm(c)}</span></button>`;
+    };
+    const row = (q: Quality) => {
+      const c = QUALITY_INFO[q].color;
+      return `<div class="rep-row" style="--qc:${c}"><span class="rep-lbl">${QUALITY_INFO[q].label}</span>${cell(q, 'white')}<span class="qbadge">${qualityGlyph(q)}</span>${cell(q, 'black')}</div>`;
+    };
     el.innerHTML = `
       ${this.coachBubble(quote)}
-      <div class="acc-row">${accCard('white')}${accCard('black')}</div>
-      ${
-        this.mySide
-          ? ''
-          : `<div class="side-pick"><button class="btn" data-action="my-side" data-v="white"><i class="dot w"></i>J'avais les Blancs</button><button class="btn" data-action="my-side" data-v="black"><i class="dot b"></i>J'avais les Noirs</button></div>`
-      }
-      ${n ? `<button class="btn primary wide sum-coach" data-action="coach-first">${icons.play}<span>Revoir les ${n} moments clés</span></button>` : ''}
-      <div class="btn-row sum-row">
-        <button class="btn" data-action="rev-moves">${icons.list}<span>Coup par coup</span></button>
+      <div class="card rep">
+        <div class="rep-row rep-head"><span class="rep-lbl">Joueurs</span>${player('white')}<span></span>${player('black')}</div>
+        <div class="rep-row rep-accrow"><span class="rep-lbl">Précision</span><b class="sum-acc box w ${this.mySide === 'white' ? 'me' : ''}">${acc(sum.white.accuracy)}</b><span></span><b class="sum-acc box b ${this.mySide === 'black' ? 'me' : ''}">${acc(sum.black.accuracy)}</b></div>
+        <div class="rep-sep"></div>
+        ${Q_ORDER.map(row).join('')}
+        <div class="rep-sep"></div>
+        <div class="rep-row rep-elo"><span class="rep-lbl">Elo de la partie</span><b>${sum.white.elo ?? '–'}</b><span></span><b>${sum.black.elo ?? '–'}</b></div>
+      </div>
+      ${this.mySide ? '' : '<p class="rep-hint">Touche ton nom pour un bilan rien qu’à toi.</p>'}
+      <div class="rep-more">
         <button class="btn" data-action="share-card">${icons.share}<span>Partager</span></button>
+        <button class="btn" data-action="summary-redo">${icons.restart}<span>Réanalyser</span></button>
       </div>
-      <div class="card sum-card">
-        <div class="sum-grid">
-          <span class="sum-title">Détail des coups</span>
-          <span class="sum-side"><i class="dot w"></i></span>
-          <span class="sum-side"><i class="dot b"></i></span>
-          ${Q_ORDER.map(
-            q => `<span class="sum-lbl"><span class="qbadge" style="--qc:${QUALITY_INFO[q].color}">${qualityGlyph(q)}</span> ${QUALITY_INFO[q].label}</span>
-              ${cell(q, 'white')}${cell(q, 'black')}`,
-          ).join('')}
-          <span class="sum-lbl sum-sub">Perte moyenne (centipions)</span>
-          <span class="sum-cp">${sum.white.acpl ?? '–'}</span>
-          <span class="sum-cp">${sum.black.acpl ?? '–'}</span>
-        </div>
-        <p class="muted small">Touche un nombre pour voir ces coups.</p>
-      </div>
-      <button class="btn ghost wide" data-action="summary-redo">Relancer l'analyse</button>`;
+      <div class="rep-cta"><button class="btn primary big wide" data-action="review-start">${icons.play}<span>Démarrer le bilan</span>${n ? `<small>${n} moment${n > 1 ? 's' : ''} clé${n > 1 ? 's' : ''}</small>` : ''}</button></div>`;
     this.animateSummary(el);
   }
 
@@ -1602,7 +1611,7 @@ export class App {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     document.body.classList.add('reveal');
     setTimeout(() => document.body.classList.remove('reveal'), 1600);
-    for (const b of el.querySelectorAll<HTMLElement>('.acc-card .sum-acc')) {
+    for (const b of el.querySelectorAll<HTMLElement>('.rep .sum-acc')) {
       const target = Number(b.textContent?.replace(',', '.'));
       if (!Number.isFinite(target)) continue;
       const t0 = performance.now();
@@ -3264,6 +3273,20 @@ export class App {
       case 'rev-summary':
         this.setView('review', 'summary');
         break;
+      case 'review-start': {
+        const first = this.keyMoments()[0];
+        if (first && this.s.coach) {
+          this.setView('review', 'moves');
+          this.game.goto(this.game.root.id);
+          this.coachAction('coach-next');
+        } else {
+          this.setView('review', 'moves');
+          const n1 = this.game.root.children[0];
+          if (n1) this.game.goto(n1.id);
+          this.afterPositionChange();
+        }
+        break;
+      }
       case 'rev-moves':
         this.setView('review', 'moves');
         break;
