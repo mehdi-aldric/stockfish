@@ -2218,6 +2218,7 @@ export class App {
       <form method="dialog" class="sheet end-sheet match-end" style="--ac:${c.color}">
         ${coachAvatar(m.coach, 88)}
         <h2>${title}</h2>
+        ${this.gameStatus() ? `<p class="muted">${esc(this.gameStatus())}</p>` : ''}
         <p class="match-quote">« ${esc(m.text)} »</p>
         <p class="muted">Contre ${c.name} : ${r.w} victoire${r.w > 1 ? 's' : ''} · ${r.d} nulle${r.d > 1 ? 's' : ''} · ${r.l} défaite${r.l > 1 ? 's' : ''}</p>
         <button class="btn primary big" type="button" data-action="match-again">${icons.restart}<span>Revanche</span></button>

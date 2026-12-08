@@ -60,8 +60,30 @@ export class Game {
   get lastMove(): MoveNode | undefined {
     return this.cur === this.root ? undefined : this.cur;
   }
+  /** Position courante, avec l'historique utile pour la répétition (voir chessAt). */
   chess(): Chess {
-    return new Chess(this.fen);
+    return this.chessAt(this.cur);
+  }
+
+  /**
+   * Position d'un nœud dans chess.js, en rejouant les coups depuis le dernier coup
+   * irréversible (pion ou prise, d'après le compteur des 50 coups) : une position ne
+   * peut pas se répéter au-delà. chess.js détecte alors la triple répétition
+   * (isThreefoldRepetition / isDraw / isGameOver), ce qu'il ne peut pas faire avec la seule FEN.
+   */
+  chessAt(n: MoveNode): Chess {
+    const nodes = [this.root, ...this.path(n)];
+    const hm = Number(n.fen.split(' ')[4]) || 0;
+    const from = Math.max(0, nodes.length - 1 - hm);
+    const c = new Chess(nodes[from].fen);
+    for (let k = from + 1; k < nodes.length; k++) {
+      try {
+        c.move(nodes[k].uci.length > 4 ? { from: nodes[k].from, to: nodes[k].to, promotion: nodes[k].uci[4] } : { from: nodes[k].from, to: nodes[k].to });
+      } catch {
+        return new Chess(n.fen);
+      }
+    }
+    return c;
   }
   node(id: number): MoveNode | undefined {
     return this.byId.get(id);

@@ -111,3 +111,19 @@ describe('Game (arbre de variantes)', () => {
     expect(sans(g)).toEqual(['e4', 'e5', 'Nf3']);
   });
 });
+
+describe('triple répétition', () => {
+  it('nulle quand la même position revient trois fois', () => {
+    const g = new Game();
+    for (const m of ['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1']) g.play(m);
+    expect(g.chess().isThreefoldRepetition()).toBe(false);
+    g.play('f6g8');
+    expect(g.chess().isThreefoldRepetition()).toBe(true);
+    expect(g.chess().isGameOver()).toBe(true);
+  });
+  it('pas de répétition si un coup irréversible a eu lieu entre-temps', () => {
+    const g = new Game();
+    for (const m of ['g1f3', 'g8f6', 'f3g1', 'f6g8', 'e2e4', 'e7e5', 'g1f3', 'g8f6', 'f3g1', 'f6g8']) g.play(m);
+    expect(g.chess().isThreefoldRepetition()).toBe(false);
+  });
+});
