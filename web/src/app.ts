@@ -12,6 +12,8 @@ import { COACHES, COACH_ORDER, type CoachId, coachAvatar, coachLabel } from './u
 import { type Key as SayKey, type Ctx as SayCtx, say, speak, stopSpeaking } from './ui/coachVoice';
 import { Drill, type DrillState } from './train/drill';
 import { drawShareCard, shareCanvas } from './ui/shareCard';
+import { BOTS, BOT_ORDER, type Candidate, type MatchRecords, pickBotMove, scoreToCp } from './play/bots';
+import { type BanterKey, banter, turnKey } from './play/banter';
 import {
   type DailyPuzzle,
   type Exercise,
@@ -70,6 +72,12 @@ import { BOARD_THEMES, type BoardTheme, PIECE_SETS, type PieceSet, applyBoardSty
 type Mode = 'analysis' | 'setup' | 'play';
 /** Onglets de l'app : une question par écran (voir docs/DESIGN.md). */
 type View = 'home' | 'review' | 'analysis' | 'train';
+const MATCH_PERSONA: Record<CoachId, string> = {
+  charlotte: 'Débutante, toujours de bonne humeur',
+  yassir: 'Fan de foot, gentil mais taquin',
+  william: 'Chambreur, un peu d’ego',
+  henri: 'Serein, nonchalant, redoutable',
+};
 const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Bilan', analysis: 'Analyse', train: 'Entraînement' };
 /** Partie récente (accueil) : de quoi la rouvrir et afficher son résultat. */
 interface RecentGame {
@@ -174,6 +182,18 @@ export class App {
   /** Dernier bilan affiché (pour la carte à partager) et animation déjà jouée. */
   private lastSum: { sum: ReturnType<typeof summarize>; quote: string } | null = null;
   private animatedFor = '';
+  /** Match contre un coach (mode Jouer avec un adversaire affaibli qui parle). */
+  private match: {
+    coach: CoachId;
+    color: Color;
+    /** Éval après le dernier coup du coach (son point de vue), pour juger le coup du joueur. */
+    lastEval: number | null;
+    text: string;
+    over: 'win' | 'loss' | 'draw' | null;
+  } | null = null;
+  private matchColor: 'white' | 'black' | 'random' = loadJSON<'white' | 'black' | 'random'>('matchColor') ?? 'random';
+  private matchVoice = loadJSON<boolean>('matchVoice') ?? false;
+  private records: MatchRecords = loadJSON<MatchRecords>('matches') ?? {};
   private drill: {
     kind: 'fault' | 'daily';
     id: string;
@@ -333,8 +353,9 @@ export class App {
     b.dataset.screen = screen;
     b.classList.toggle('show-engine', this.showEngine);
     for (const t of document.querySelectorAll<HTMLElement>('#tabbar button'))
-      t.toggleAttribute('aria-current', t.dataset.view === view);
-    $('#screen-title').textContent = VIEW_TITLE[view];
+      t.toggleAttribute('aria-current', t.dataset.view === (this.match && view === 'analysis' ? 'train' : view));
+    $('#screen-title').textContent = this.match && view === 'analysis' ? `Contre ${COACHES[this.match.coach].name}` : VIEW_TITLE[view];
+    b.classList.toggle('matching', !!this.match && view === 'analysis');
     this.renderPage();
     this.renderControls();
     this.renderSummary();
@@ -359,10 +380,9 @@ export class App {
     el.innerHTML = this.view === 'train' ? this.trainHtml() : this.view === 'review' ? this.reviewEmptyHtml() : this.homeHtml();
   }
 
-  private coachBubble(text: string, extraId = ''): string {
-    const id = this.s.coachId;
+  private coachBubble(text: string, extraId = '', id: CoachId = this.s.coachId): string {
     const speaker = 'speechSynthesis' in window ? `<button class="speak" data-action="speak" aria-label="Écouter ${coachLabel(id)}">${icons.volume}</button>` : '';
-    return `<div class="bubble" ${extraId ? `id="${extraId}"` : ''}>${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small>${speaker}<p>${text}</p></div></div>`;
+    return `<div class="bubble" data-coach="${id}" ${extraId ? `id="${extraId}"` : ''}>${coachAvatar(id, 42)}<div class="bubble-body"><small>${coachLabel(id)}</small>${speaker}<p>${text}</p></div></div>`;
   }
 
   private say(k: SayKey, c?: SayCtx): string {
@@ -489,6 +509,7 @@ export class App {
           <small>${st.today ? 'Fait pour aujourd’hui ✓' : st.count ? 'Un exercice aujourd’hui pour continuer' : 'Un exercice ou un bilan par jour'}</small></div>
         <div class="st-week">${week.map(d => `<span class="${d.on ? 'on' : ''} ${d.key === today ? 'today' : ''}">${d.label}</span>`).join('')}</div>
       </div>
+      ${this.matchSectionHtml()}
       <div class="card train-main">${dailyCard}</div>
       <div class="sect">Mes fautes</div>
       ${faults}
@@ -839,7 +860,10 @@ export class App {
     if (!m) return this.syncBoard();
     this.sound(m.san);
     this.afterPositionChange();
-    if (this.mode === 'play' && this.game.chess().isGameOver()) setTimeout(() => this.showEndDialog(), 500);
+    if (this.mode === 'play' && this.game.chess().isGameOver()) {
+      if (this.match) this.matchOver();
+      setTimeout(() => this.showEndDialog(), 500);
+    }
   }
 
   private sound(san: string): void {
@@ -882,6 +906,7 @@ export class App {
       this.setup.ep = null;
       this.prevPossible = possibleCastling(this.setup.board);
     }
+    if (mode !== 'play' && this.match) this.endMatch();
     if (mode === 'play' && prev !== 'play') {
       if (this.orientation !== this.s.playColor) this.flip();
     }
@@ -909,6 +934,7 @@ export class App {
       this.renderLines();
       this.renderMoves();
       this.renderControls();
+      this.renderMatch();
     }
   }
 
@@ -917,7 +943,9 @@ export class App {
   private analysisPanelHtml(): string {
     const play = this.mode === 'play';
     const s = this.s;
-    const playOpts = play
+    const playOpts = play && this.match
+      ? this.matchPanelHtml()
+      : play
       ? `<div class="btn-row play-actions">
           <button class="btn" data-action="hint">${icons.bulb}<span>Indice</span></button>
           <button class="btn" data-action="takeback">${icons.undo}<span>Reprendre</span></button>
@@ -1038,9 +1066,18 @@ export class App {
         <button class="icon-btn" data-action="rev-summary" aria-label="Bilan">${icons.list}</button>
         <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
         <button class="icon-btn" data-action="engine-toggle" aria-label="Lignes du moteur" aria-pressed="${this.showEngine}">${icons.engine}</button>`;
+    const live = this.match && !this.match.over;
+    const matchTools = `
+        <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
+        ${
+          live
+            ? `<button class="icon-btn" data-action="takeback" aria-label="Reprendre le coup">${icons.undo}</button>
+        <button class="icon-btn" data-action="match-resign" aria-label="Abandonner">${icons.flag}</button>`
+            : `<button class="icon-btn" data-action="match-again" aria-label="Revanche">${icons.restart}</button>`
+        }`;
     // Outils à gauche, navigation à droite (sous le pouce) : précédent / suivant en gros.
     c.innerHTML = `
-      <div class="tb-tools">${this.view === 'review' ? revTools : `
+      <div class="tb-tools">${this.view === 'review' ? revTools : this.match ? matchTools : `
         <button class="icon-btn" data-action="flip" aria-label="Retourner l'échiquier">${icons.flip}</button>
         ${
           this.mode === 'analysis'
@@ -1895,6 +1932,7 @@ export class App {
   }
 
   private showEndDialog(): void {
+    if (this.match) return this.showMatchEnd();
     const d = $<HTMLDialogElement>('#end-dialog');
     const status = this.gameStatus();
     if (!status || d.open) return;
@@ -1911,6 +1949,217 @@ export class App {
         <div class="btn-row">
           <button class="btn" type="button" data-action="end-replay">Rejouer</button>
           <button class="btn" value="close">Fermer</button>
+        </div>
+      </form>`;
+    d.showModal();
+  }
+
+  // ───────────────────────── Matchs contre les coachs ─────────────────────────
+
+  private matchSectionHtml(): string {
+    const m = this.match;
+    if (m) {
+      const c = COACHES[m.coach];
+      return `<div class="sect">Affronter les coachs</div>
+        <div class="card match-resume">${coachAvatar(m.coach, 52)}
+          <div><b>Partie en cours contre ${c.name}</b><small>${BOTS[m.coach].elo} Elo · coup ${Math.ceil(this.game.line().length / 2) || 1}</small></div>
+          <button class="btn primary" data-action="match-resume">${icons.play}<span>Reprendre</span></button></div>`;
+    }
+    const seg = (v: string, label: string) =>
+      `<button data-action="match-color" data-v="${v}" aria-pressed="${this.matchColor === v}">${label}</button>`;
+    const rows = BOT_ORDER.map(id => {
+      const c = COACHES[id];
+      const r = this.records[id];
+      const rec = r && r.w + r.d + r.l ? `${r.w} V · ${r.d} N · ${r.l} D` : 'Jamais affronté·e'.replace('·e', id === 'charlotte' ? 'e' : '');
+      return `<div class="mc" style="--ac:${c.color}">
+        ${coachAvatar(id, 56)}
+        <div class="mc-txt"><b>${c.name} <span class="elo">${BOTS[id].elo}</span></b><small>${MATCH_PERSONA[id]}</small><small class="mc-rec">${rec}</small></div>
+        <button class="btn ${r?.w ? '' : 'primary'}" data-action="match-start" data-v="${id}">Jouer</button>
+      </div>`;
+    }).join('');
+    return `<div class="sect">Affronter les coachs</div>
+      <div class="card match-list">
+        <div class="mc-color"><span>Tu joues</span><div class="seg" role="group">${seg('white', 'Blancs')}${seg('random', 'Au hasard')}${seg('black', 'Noirs')}</div></div>
+        ${rows}
+      </div>`;
+  }
+
+  private matchPanelHtml(): string {
+    const m = this.match!;
+    return `<div id="match-box" class="match-box"></div>${
+      m.over
+        ? `<div class="btn-row play-actions match-actions">
+            <button class="btn primary" data-action="match-again">${icons.restart}<span>Revanche</span></button>
+            <button class="btn" data-action="end-analyse">${icons.bolt}<span>Voir le bilan</span></button></div>`
+        : ''
+    }`;
+  }
+
+  /** Bulle du coach adverse (avec « … » pendant qu'il réfléchit). */
+  private renderMatch(): void {
+    const box = $('#match-box');
+    const m = this.match;
+    if (!box || !m) return;
+    const c = COACHES[m.coach];
+    const voice =
+      'speechSynthesis' in window
+        ? `<button class="speak ${this.matchVoice ? 'on' : ''}" data-action="match-voice" aria-pressed="${this.matchVoice}" aria-label="Voix de ${c.name}">${icons.volume}</button>`
+        : '';
+    const typing = this.thinking && !m.over;
+    box.innerHTML = `<div class="bubble match-bubble" data-coach="${m.coach}" style="--ac:${c.color}">${coachAvatar(m.coach, 46)}
+      <div class="bubble-body"><small>${c.name} · ${BOTS[m.coach].elo} Elo</small>${voice}
+      <p>${typing ? '<span class="typing"><i></i><i></i><i></i></span>' : esc(m.text)}</p></div></div>`;
+  }
+
+  private matchSay(key: BanterKey, ctx: { san?: string; mine?: string } = {}): void {
+    const m = this.match;
+    if (!m) return;
+    m.text = banter(m.coach, key, ctx);
+    this.renderMatch();
+    if (this.matchVoice) speak(m.coach, m.text);
+  }
+
+  private startMatch(coach: CoachId): void {
+    const color: Color = this.matchColor === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : this.matchColor;
+    this.endReview();
+    this.preview = null;
+    this.retry = null;
+    const g = new Game();
+    const name = COACHES[coach].name;
+    const elo = String(BOTS[coach].elo);
+    g.headers =
+      color === 'white'
+        ? { White: 'Toi', Black: name, BlackElo: elo, Event: `Match contre ${name}` }
+        : { White: name, WhiteElo: elo, Black: 'Toi', Event: `Match contre ${name}` };
+    this.game = g;
+    this.mySide = color;
+    this.engine?.newGame();
+    this.thinking = false;
+    this.s.playColor = color;
+    this.save();
+    this.match = { coach, color, lastEval: null, text: banter(coach, 'start'), over: null };
+    if (this.orientation !== color) this.flip();
+    if (this.mode !== 'play') this.setMode('play');
+    else {
+      this.renderPanel();
+      this.afterPositionChange();
+    }
+    this.showMatch();
+    if (this.matchVoice) speak(coach, this.match.text);
+  }
+
+  private showMatch(): void {
+    this.setView('analysis');
+    this.renderPanel();
+    this.renderMatch();
+  }
+
+  private endMatch(): void {
+    this.match = null;
+    document.body.classList.remove('matching');
+    stopSpeaking();
+  }
+
+  /** Le coach réfléchit : recherche courte multi-lignes, puis tirage du coup selon son niveau. */
+  private matchThink(engine: Engine, fen: string): void {
+    const m = this.match!;
+    const p = BOTS[m.coach];
+    this.setOpt('UCI_LimitStrength', false);
+    this.setOpt('Skill Level', 20);
+    this.setOpt('MultiPV', p.multipv);
+    this.thinking = true;
+    this.syncBoard();
+    this.renderMatch();
+    const lines = new Map<number, InfoLine>();
+    const t0 = performance.now();
+    engine.analyse({
+      fen,
+      go: `depth ${p.depth}`,
+      onInfo: info => {
+        if (info.pv.length && !info.bound) lines.set(info.multipv, info);
+      },
+      onBestMove: best => {
+        if (this.match !== m || this.game.fen !== fen) return;
+        const cands: Candidate[] = [...lines.values()].map(l => ({ uci: l.pv[0], cp: scoreToCp(l.score) })).sort((a, b) => b.cp - a.cp);
+        const legal = new Chess(fen).moves({ verbose: true }).map(x => x.lan);
+        const uci = pickBotMove(cands, legal, p) ?? best.best;
+        const wait = Math.max(0, p.minDelay - (performance.now() - t0));
+        setTimeout(() => {
+          if (this.match !== m || this.game.fen !== fen || !uci) return;
+          this.matchPlay(uci, cands);
+        }, wait);
+      },
+    });
+  }
+
+  private matchPlay(uci: string, cands: Candidate[]): void {
+    const m = this.match!;
+    const before = this.game.cur;
+    const userSan = before.san;
+    const best = cands[0]?.cp ?? 0;
+    const chosen = cands.find(c => c.uci === uci);
+    const userLoss = m.lastEval === null || !cands.length || !userSan ? null : best - m.lastEval;
+    this.thinking = false;
+    this.playMove(uci);
+    if (this.game.cur === before) return;
+    const san = this.game.cur.san ?? '';
+    // Coup au hasard hors des candidats : on ne connaît pas son éval précise, on la suppose mauvaise.
+    const botEval = chosen ? chosen.cp : best - 300;
+    m.lastEval = chosen ? chosen.cp : null;
+    if (m.over) return;
+    const key = turnKey({
+      userLoss,
+      botLoss: best - botEval,
+      botEval,
+      userCapture: !!userSan?.includes('x'),
+      userCheck: !!userSan && /[+#]/.test(userSan),
+      botCapture: san.includes('x'),
+      botCheck: /[+#]/.test(san),
+      botCastle: san.startsWith('O-O'),
+    });
+    this.matchSay(key, { san: localizeSan(san, this.s.lang), mine: userSan ? localizeSan(userSan, this.s.lang) : undefined });
+  }
+
+  /** Fin de partie : score, réplique finale. */
+  private matchOver(resign?: 'resign'): void {
+    const m = this.match;
+    if (!m || m.over) return;
+    const chess = this.game.chess();
+    let res: 'win' | 'loss' | 'draw';
+    if (resign) res = 'loss';
+    else if (chess.isCheckmate()) res = (chess.turn() === 'w' ? 'black' : 'white') === m.color ? 'win' : 'loss';
+    else res = 'draw';
+    m.over = res;
+    const r = (this.records[m.coach] ??= { w: 0, d: 0, l: 0 });
+    r[res === 'win' ? 'w' : res === 'loss' ? 'l' : 'd']++;
+    saveJSON('matches', this.records);
+    this.game.headers.Result = res === 'draw' ? '1/2-1/2' : (res === 'win') === (m.color === 'white') ? '1-0' : '0-1';
+    this.markActive();
+    this.thinking = false;
+    this.renderPanel();
+    this.renderControls();
+    this.matchSay(resign ? 'resign' : res === 'win' ? 'userWin' : res === 'loss' ? 'botWin' : 'draw');
+    this.syncBoard();
+  }
+
+  private showMatchEnd(): void {
+    const m = this.match;
+    if (!m) return;
+    const d = $<HTMLDialogElement>('#end-dialog');
+    if (d.open) return;
+    const c = COACHES[m.coach];
+    const r = this.records[m.coach] ?? { w: 0, d: 0, l: 0 };
+    const title = m.over === 'win' ? 'Victoire !' : m.over === 'draw' ? 'Partie nulle' : 'Défaite';
+    d.innerHTML = `
+      <form method="dialog" class="sheet end-sheet match-end" style="--ac:${c.color}">
+        ${coachAvatar(m.coach, 88)}
+        <h2>${title}</h2>
+        <p class="match-quote">« ${esc(m.text)} »</p>
+        <p class="muted">Contre ${c.name} : ${r.w} victoire${r.w > 1 ? 's' : ''} · ${r.d} nulle${r.d > 1 ? 's' : ''} · ${r.l} défaite${r.l > 1 ? 's' : ''}</p>
+        <button class="btn primary big" type="button" data-action="match-again">${icons.restart}<span>Revanche</span></button>
+        <div class="btn-row">
+          <button class="btn" type="button" data-action="end-analyse">${icons.bolt}<span>Voir le bilan</span></button>
+          <button class="btn" type="button" data-action="match-quit">Autre coach</button>
         </div>
       </form>`;
     d.showModal();
@@ -2510,6 +2759,7 @@ export class App {
         engine.stop();
         return;
       }
+      if (this.match) return this.matchThink(engine, fen);
       this.setOpt('MultiPV', 1);
       if (this.s.playStrength === 'elo') {
         this.setOpt('Skill Level', 20);
@@ -3215,6 +3465,11 @@ export class App {
         break;
       case 'view': {
         const v = el.dataset.view as View;
+        if (this.match && this.view === 'analysis' && v === 'analysis') {
+          this.setMode('analysis');
+          this.setView('analysis');
+          break;
+        }
         if (v === 'review' && this.view === 'review' && this.revStep === 'moves') this.setView('review', 'summary');
         else if (v !== this.view || v === 'review') this.setView(v, v === 'review' ? 'summary' : undefined);
         break;
@@ -3267,7 +3522,7 @@ export class App {
         const box = el.closest('.bubble, .coach');
         if (!box) break;
         const parts = [...box.querySelectorAll<HTMLElement>('.bubble-body p, .coach-title, :scope > p')].map(x => x.innerHTML);
-        speak(this.s.coachId, parts.join('. '));
+        speak(((box as HTMLElement).dataset.coach as CoachId | undefined) ?? this.s.coachId, parts.join('. '));
         break;
       }
       case 'rev-summary':
@@ -3296,8 +3551,43 @@ export class App {
         this.renderControls();
         break;
       case 'go-play':
+        if (this.match) this.setMode('analysis');
         this.setView('analysis');
         if (this.mode !== 'play') this.setMode('play');
+        break;
+      case 'match-start':
+        this.startMatch(v as CoachId);
+        break;
+      case 'match-resume':
+        if (this.match) this.showMatch();
+        break;
+      case 'match-color':
+        this.matchColor = v as 'white' | 'black' | 'random';
+        saveJSON('matchColor', this.matchColor);
+        this.renderPage();
+        break;
+      case 'match-voice':
+        this.matchVoice = !this.matchVoice;
+        saveJSON('matchVoice', this.matchVoice);
+        if (this.matchVoice && this.match) speak(this.match.coach, this.match.text);
+        else stopSpeaking();
+        this.renderMatch();
+        break;
+      case 'match-resign':
+        if (!this.match || this.match.over) break;
+        this.matchOver('resign');
+        this.showMatchEnd();
+        break;
+      case 'match-again': {
+        const c = this.match?.coach ?? (v as CoachId);
+        $<HTMLDialogElement>('#end-dialog').close();
+        this.startMatch(c);
+        break;
+      }
+      case 'match-quit':
+        $<HTMLDialogElement>('#end-dialog').close();
+        this.setMode('analysis');
+        this.setView('train');
         break;
       case 'go-setup':
         this.setView('analysis');
@@ -3476,9 +3766,25 @@ export class App {
         break;
       case 'takeback':
         this.nav('back');
+        if (this.match && !this.match.over) {
+          this.match.lastEval = null;
+          this.matchSay('takeback');
+        }
         break;
       case 'end-analyse':
         $<HTMLDialogElement>('#end-dialog').close();
+        if (this.match) {
+          const color = this.match.color;
+          this.setMode('analysis');
+          this.mySide = color;
+          this.game.toStart();
+          this.afterPositionChange();
+          this.rememberGame(this.game, color);
+          this.summaryFor = this.game;
+          void this.startReview();
+          this.setView('review', 'summary');
+          break;
+        }
         this.setMode('analysis');
         void this.startReview();
         break;

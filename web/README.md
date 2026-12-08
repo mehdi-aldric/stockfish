@@ -35,9 +35,11 @@ web/
 
 ## Fonctions
 
+- **Affronter les coachs** (onglet Entraînement) : Charlotte ~400, Yassir ~800, William ~1200, Henri ~1600 Elo. Stockfish ne descend pas sous 1320 : chaque coach fait une recherche courte à plusieurs lignes puis tire son coup (les coups faibles ont plus de chances de passer aux bas niveaux, plus quelques coups au hasard). Niveaux estimés, pas mesurés. Une réplique par coup selon sa personnalité (`src/play/banter.ts`), voix en option, bilan V/N/D par coach.
+
 * **4 onglets** : Accueil (importer, dernière partie, parties récentes),
   Revue (bilan puis coup par coup), Analyse (moteur, placer, jouer),
-  Entraînement (série, défi du jour, Mes fautes).
+  Entraînement (série, défi du jour, Mes fautes, matchs contre les coachs).
 * **Coachs** : Coach Yassir, Henri, William ou Charlotte (réglages). Même
   analyse pour tous, ton différent ; bouton pour écouter (synthèse vocale).
 * **Mes fautes** : chaque erreur, coup manqué ou gaffe du joueur devient un
