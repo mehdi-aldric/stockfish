@@ -35,8 +35,9 @@ export type Scale = 'chesscom' | 'lichess';
  * (Lichess utilise une pente fixe de 0,00368 pour tous.)
  */
 export function epSlope(rating = 1500): number {
+  // Calée sur des bilans Chess.com réels : ≈ 0,0018 vers 900 Elo.
   const r = Math.max(400, Math.min(3000, rating));
-  return 0.0013 + 0.0000012 * r;
+  return 0.001 + 0.0000009 * r;
 }
 
 /** Points attendus (0–1) du point de vue des Blancs. Mat = 1 ou 0. */
@@ -164,8 +165,8 @@ export function classifyMove(
   if (loss > 0.2) return 'blunder';
   if (loss > 0.1) return 'mistake';
   if (loss > 0.05) return 'inaccuracy';
-  const isBest = isEngineBest || loss < 0.005;
-  if (isBest) {
+  // « Meilleur » = exactement le coup du moteur (comme Chess.com).
+  if (isEngineBest || loss === 0) {
     if (fenBefore && epAfter > 0.45 && epBefore < 0.95 && isSacrifice(fenBefore, uci)) return 'brilliant';
     // Seul bon coup : le 2e choix du moteur aurait coûté cher.
     if (opts.second && (opts.legalMoves ?? 2) > 1 && epAfter > 0.3) {

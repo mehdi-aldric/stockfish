@@ -1659,3 +1659,7 @@ cg-board square.check {
   text-align: center;
   padding-bottom: 6px;
 }
+
+/* Bilan : relancer / masquer côte à côte */
+.sum-actions { display: flex; gap: 8px; margin-top: 8px; }
+.sum-actions .btn { flex: 1; }

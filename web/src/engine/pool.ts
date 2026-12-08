@@ -87,6 +87,9 @@ export class ReviewPool {
     slot.busy = true;
     const s = slot;
     let last: PoolResult | null = null;
+    // Table de hachage vidée à chaque position (comme Lichess) : même position,
+    // même budget → même résultat, quel que soit l'ordre d'analyse.
+    if (s.own) s.engine.newGame();
     let abort = () => {};
     const res = await new Promise<PoolResult | null>(resolve => {
       const done = () => resolve(last);

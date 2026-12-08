@@ -39,7 +39,7 @@ import { type InfoLine, type Score, evalPercent, formatNps, formatScore, toWhite
 import { type Settings, loadJSON, loadSettings, saveJSON, saveSettings } from './settings';
 import { type GraphPoint, graphSvg, pointAt } from './ui/graph';
 import { type Cursor, type OnlineGame, SOURCE_LABEL, SourceError, fetchGames, fetchMore } from './online/sources';
-import { type ReviewMove, summarize } from './chess/review';
+import { ELO_SLOPE, type ReviewMove, summarize } from './chess/review';
 import { ReviewPool, poolSize } from './engine/pool';
 import { icons } from './ui/icons';
 import { playSound, soundForSan, unlockAudioOnGesture } from './ui/sound';
@@ -168,7 +168,7 @@ export class App {
       this.evals.set(k, { score: { type: t, value: v }, depth: d, best: b || undefined });
     for (const [k, t, v, d, b, tier, pv, sec] of loadJSON<
       Array<[string, 'cp' | 'mate', number, number, string, number, string, string?]>
-    >('revEvals') ?? []) {
+    >('revEvals2') ?? []) {
       const [st, sv] = (sec ?? '').split(':');
       this.revEvals.set(k, {
         score: { type: t, value: v },
@@ -826,15 +826,9 @@ export class App {
     if (!r?.pool) return;
     const todo = this.reviewTodo().filter(f => !r.inFlight.has(evKey(f)));
     if (!todo.length && !r.inFlight.size) return this.finishReview();
-    const nodes = [this.game.root, ...this.game.line()];
-    const parentOf = new Map(nodes.slice(1).map(n => [evKey(n.fen), evKey(n.parent!.fen)]));
     let free = r.pool.free;
     while (free > 0 && todo.length) {
-      // On évite de lancer une position dont la précédente est en cours : si le coup joué
-      // est le meilleur coup, son évaluation viendra gratuitement de la ligne principale.
-      let i = todo.findIndex(f => !r.inFlight.has(parentOf.get(evKey(f)) ?? ''));
-      if (i < 0) i = 0;
-      const [fen] = todo.splice(i, 1);
+      const [fen] = todo.splice(0, 1);
       free--;
       void this.reviewOne(fen);
     }
@@ -859,36 +853,11 @@ export class App {
         second: res.second ? toWhitePov(res.second, this.turnOf(fen)) : undefined,
         tier: book ? 0 : REVIEW_TIER[speed],
       });
-      this.reuseLine(fen);
     } else this.reviewed.add(k);
     r.done = Math.min(r.total, r.total - this.reviewTodo().length - r.inFlight.size);
     this.queueEvalUi();
     this.renderGraph();
     this.reviewPump();
-  }
-
-  /**
-   * Comme Chess.com : si le coup joué est celui que le moteur proposait, la
-   * position suivante reçoit l'évaluation de la ligne principale (un cran moins
-   * profonde) sans nouvelle recherche. Les mats sont recalculés.
-   */
-  private reuseLine(fen: string): void {
-    const nodes = [this.game.root, ...this.game.line()];
-    let i = nodes.findIndex(n => n.fen === fen);
-    let e = this.revEvals.get(evKey(fen));
-    while (e && e.score.type === 'cp' && i >= 0 && i + 1 < nodes.length) {
-      const next = nodes[i + 1];
-      const k = evKey(next.fen);
-      const pv = e.pv ?? [];
-      if (pv[0] !== next.uci || pv.length < 2 || e.depth - 1 < MIN_Q_DEPTH) return;
-      if (this.review?.inFlight.has(k)) return;
-      const old = this.revEvals.get(k);
-      if (old && old.tier >= e.tier) return;
-      const child: RevEval = { score: e.score, depth: e.depth - 1, best: pv[1], pv: pv.slice(1), tier: e.tier };
-      this.storeRevEval(next.fen, child);
-      e = child;
-      i++;
-    }
   }
 
   private storeRevEval(fen: string, e: RevEval): void {
@@ -899,7 +868,7 @@ export class App {
     this.revSaveTimer = window.setTimeout(() => {
       const all = [...this.revEvals.entries()].slice(-1500);
       saveJSON(
-        'revEvals',
+        'revEvals2',
         all.map(([key, x]) => [
           key,
           x.score.type,
@@ -959,6 +928,14 @@ export class App {
         cpAfter: cpOf(after.score),
         book: n.ply <= bookPly,
         quality: this.qualityOf(n),
+        epLoss: (() => {
+          const mv = this.turnOf(n.parent!.fen);
+          const ep = (sc: Score) => {
+            const w = sc.type === 'mate' ? (sc.value > 0 ? 1 : 0) : 1 / (1 + Math.exp(-ELO_SLOPE * sc.value));
+            return mv === 'white' ? w : 1 - w;
+          };
+          return Math.max(0, ep(before.score) - ep(after.score));
+        })(),
       });
     }
     return out;
@@ -1020,7 +997,10 @@ export class App {
         ).join('')}
       </div>
       <p class="muted small">Touchez un nombre pour aller au coup suivant de ce type.</p>
-      <button class="btn wide" data-action="summary-close">Masquer le bilan</button>`;
+      <div class="sum-actions">
+        <button class="btn" data-action="summary-redo">Relancer l'analyse</button>
+        <button class="btn" data-action="summary-close">Masquer le bilan</button>
+      </div>`;
     el.classList.add('card');
   }
 
@@ -2165,6 +2145,16 @@ export class App {
       case 'summary-open':
         this.openSummary();
         break;
+      case 'summary-redo': {
+        // Oublie les évaluations de la partie affichée et la réanalyse entièrement.
+        this.endReview();
+        for (const n of [this.game.root, ...this.game.line()]) this.revEvals.delete(evKey(n.fen));
+        this.reviewed.clear();
+        this.summaryFor = this.game;
+        this.renderMoves();
+        void this.startReview();
+        break;
+      }
       case 'summary-close':
         this.summaryFor = null;
         this.renderSummary();

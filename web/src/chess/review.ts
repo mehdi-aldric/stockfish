@@ -11,6 +11,8 @@ export interface ReviewMove {
   quality?: Quality;
   /** Coup de théorie (ouverture répertoriée) : exclu de l'estimation d'Elo. */
   book?: boolean;
+  /** Points attendus perdus (0–1, courbe fixe ELO_SLOPE) : base de l'estimation d'Elo. */
+  epLoss?: number;
 }
 
 export interface SideSummary {
@@ -22,6 +24,19 @@ export interface SideSummary {
   acpl: number | null;
   /** Elo estimé pour la partie, ou null (trop peu de coups). */
   elo: number | null;
+}
+
+/** Pente de la courbe des points attendus utilisée pour l'Elo (calibration). */
+export const ELO_SLOPE = 0.0018;
+
+/**
+ * Elo d'après la perte moyenne de points attendus par coup :
+ * Elo ≈ 1198 · (−ln perte) − 3019, calé sur des « classements de partie »
+ * Chess.com réels ; borné à 400–3000.
+ */
+export function eloFromEpLoss(avg: number): number {
+  const e = 1198 * -Math.log(Math.max(avg, 0.004)) - 3019;
+  return Math.max(400, Math.min(3000, e));
 }
 
 /** Elo moyen vers lequel on ramène les estimations sur peu de coups. */
@@ -140,12 +155,14 @@ export function summarize(
     black: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
   };
   const losses: Record<'white' | 'black', number[]> = { white: [], black: [] };
+  const epl: Record<'white' | 'black', number[]> = { white: [], black: [] };
   const cpOk = moves.length > 0 && moves.every(m => m.cpBefore !== undefined && m.cpAfter !== undefined);
   for (const m of moves) {
     const sign = m.mover === 'white' ? 1 : -1;
     // Elo : seulement les coups hors théorie joués quand la partie était encore disputée.
     if (!m.book && m.cpBefore !== undefined && m.cpAfter !== undefined && Math.abs(m.cpBefore) < DECIDED_CP)
       losses[m.mover].push(Math.max(0, sign * (m.cpBefore - m.cpAfter)));
+    if (!m.book && m.epLoss !== undefined) epl[m.mover].push(m.epLoss);
     out[m.mover].moves++;
     if (m.quality) out[m.mover].counts[m.quality]++;
   }
@@ -164,6 +181,15 @@ export function summarize(
       out[side].acpl = Math.round(acpl);
       const prior = priors[side];
       out[side].elo = strictElo(acpl, l.length, prior && prior >= 100 && prior <= 3500 ? prior : ELO_PRIOR);
+    }
+    // Estimation par les points attendus (plus proche de Chess.com) quand on les a.
+    const e = epl[side];
+    if (e.length) {
+      const avg = e.reduce((s, x) => s + x, 0) / e.length;
+      const prior = priors[side];
+      const p0 = prior && prior >= 100 && prior <= 3500 ? prior : ELO_PRIOR;
+      const raw = eloFromEpLoss(avg);
+      out[side].elo = Math.round((p0 + ((raw - p0) * e.length) / (e.length + ELO_PRIOR_MOVES)) / 10) * 10;
     }
   }
   return out;
