@@ -427,8 +427,10 @@ export class App {
     const now = Date.now();
     const hour = new Date(now).getHours();
     const hello = hour < 5 || hour >= 18 ? 'Bonsoir' : 'Bonjour';
-    const side: Color = cur?.side ?? this.mySide ?? 'white';
-    // Carrousel « À reprendre » : de vrais échiquiers.
+    // « À reprendre » : liste compacte.
+    const row = (action: string, icon: string, c: string, title: string, sub: string, right = '', extra = '') =>
+      `<button class="hr" data-action="${action}" ${extra} style="--tc:${c}"><span class="hr-ic">${icon}</span>
+        <span class="hr-txt"><b>${title}</b><small>${sub}</small></span>${right}${icons.chevron}</button>`;
     const cards: string[] = [];
     if (has) {
       const w = named(h.White);
@@ -436,39 +438,27 @@ export class App {
       const s2 = cur?.side ?? this.mySide;
       const opp = s2 ? (s2 === 'white' ? b : w) || 'l’adversaire' : '';
       const title = s2 ? `Toi contre ${esc(opp)}` : w || b ? `${esc(w || 'Blancs')} – ${esc(b || 'Noirs')}` : 'Partie sans nom';
-      const res = h.Result && h.Result !== '*' ? ` · ${h.Result.replace('1/2-1/2', '½-½')}` : '';
-      const lastNode = g.line().at(-1)!;
+      const res = h.Result && h.Result !== '*' ? `${h.Result.replace('1/2-1/2', '½-½')} · ` : '';
       const a = cur?.acc;
       const mine = s2 === 'black' ? 1 : 0;
-      const pills = a
-        ? `<span class="hc-acc"><em class="me">${accTxt(a[mine])}</em><em>${accTxt(a[1 - mine])}</em></span>`
-        : '';
-      cards.push(`<button class="hc" data-action="view" data-view="review">
-        ${this.miniBoard(lastNode.fen, side, lastNode.uci)}
-        <small>Ta dernière partie${res}</small><b>${title}</b>${pills || `<span class="hc-sub">${Math.ceil(g.line().length / 2)} coups · voir le bilan</span>`}</button>`);
+      cards.push(
+        row('view', icons.star, '#5468ff', title, `Ta dernière partie · ${res}${Math.ceil(g.line().length / 2)} coups`,
+          a && a[mine] != null ? `<em class="hr-acc">${accTxt(a[mine])}</em>` : '', 'data-view="review"'),
+      );
     }
     const daily = this.daily?.date === dayKey(now) ? this.daily : null;
     if (!daily && this.dailyState === 'idle') void this.loadDaily();
     if (daily) {
-      const turn: Color = daily.fen.split(' ')[1] === 'b' ? 'black' : 'white';
+      const turn = daily.fen.split(' ')[1] === 'b' ? 'Les Noirs' : 'Les Blancs';
       const tl = themeLabels(daily.themes);
-      cards.push(`<button class="hc" data-action="daily-start">
-        ${this.miniBoard(daily.fen, turn, daily.lastMove)}
-        <small>Défi du jour${daily.rating ? ` · ${daily.rating}` : ''}</small><b>${daily.result ? 'Réussi ✓' : esc(tl[0] ?? 'Trouve le meilleur coup')}</b>
-        <span class="hc-sub">${turn === 'white' ? 'Les Blancs' : 'Les Noirs'} jouent</span></button>`);
+      cards.push(
+        row('daily-start', icons.bolt, '#f59e0b', daily.result ? 'Défi du jour réussi ✓' : 'Défi du jour',
+          `${daily.rating ? `Niveau ${daily.rating} · ` : ''}${esc(tl[0] ?? `${turn} jouent`)}`),
+      );
     }
     const due = dueExercises(this.exercises, now);
-    if (due.length) {
-      const e = due[0];
-      const turn: Color = e.fen.split(' ')[1] === 'b' ? 'black' : 'white';
-      cards.push(`<button class="hc" data-action="faults-start">
-        ${this.miniBoard(e.fen, turn, e.lastMove)}
-        <small>Mes fautes · ${due.length} à revoir</small><b>Rejoue tes erreurs</b><span class="hc-sub">Trouve le coup que tu as manqué</span></button>`);
-    }
-    if (!has)
-      cards.push(`<button class="hc" data-action="view" data-view="analysis">
-        ${this.miniBoard(new Game().fen, 'white')}
-        <small>Analyse libre</small><b>Explore une position</b><span class="hc-sub">Avec Stockfish</span></button>`);
+    if (due.length)
+      cards.push(row('faults-start', icons.target, '#ff7a45', 'Rejoue tes erreurs', `${due.length} faute${due.length > 1 ? 's' : ''} à revoir`));
     const st = streak(this.days, now);
     const tile = (action: string, icon: string, c: string, t: string, sub: string, extra = '') =>
       `<button class="ht" data-action="${action}" ${extra} style="--tc:${c}"><span class="ht-ic">${icon}</span><b>${t}</b><small>${sub}</small></button>`;
@@ -484,8 +474,8 @@ export class App {
         <button class="h-act ink" data-action="games">${icons.download}<span>Importer une partie</span></button>
         <button class="h-act" data-action="games-paste">${icons.paste2}<span>Coller un PGN</span></button>
       </div>
-      <div class="sect">À reprendre</div>
-      <div class="h-car">${cards.join('')}</div>
+      ${cards.length ? `<div class="sect">À reprendre</div>
+      <div class="card h-list">${cards.join('')}</div>` : ''}
       <div class="sect">Affronter les coachs</div>
       <div class="rings">${rings}</div>
       <div class="h-tiles">
@@ -495,32 +485,6 @@ export class App {
         ${tile('go-setup', icons.start, '#f2669b', 'Placer les pièces', 'Analyse une position précise')}
       </div>
       ${list}`;
-  }
-
-  /** Petit échiquier non interactif (vignette). */
-  private miniBoard(fen: string, orient: Color = 'white', last?: string): string {
-    const ROLE: Record<string, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
-    const hl = last ? [last.slice(0, 2), last.slice(2, 4)] : [];
-    const cells: string[] = [];
-    fen
-      .split(' ')[0]
-      .split('/')
-      .forEach((row, y) => {
-        let x = 0;
-        for (const ch of row) {
-          const n = /\d/.test(ch) ? Number(ch) : 1;
-          for (let k = 0; k < n; k++, x++) {
-            const sq = `${'abcdefgh'[x]}${8 - y}`;
-            const cls = `${(x + y) % 2 ? 'd' : ''}${hl.includes(sq) ? ' hl' : ''}`;
-            const piece = /\d/.test(ch)
-              ? ''
-              : `<img src="${pieceUrl(this.s.pieceSet, ch === ch.toUpperCase() ? 'white' : 'black', ROLE[ch.toLowerCase()])}" alt="">`;
-            cells.push(`<i class="${cls}">${piece}</i>`);
-          }
-        }
-      });
-    if (orient === 'black') cells.reverse();
-    return `<span class="mini-board" aria-hidden="true">${cells.join('')}</span>`;
   }
 
   private trainHtml(): string {
