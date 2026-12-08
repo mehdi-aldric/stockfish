@@ -79,3 +79,7 @@
 | 2026-12-08 | Pas de mascotte : 4 coachs nommés « Coach X » | Choix du produit ; visages à venir |
 | 2026-12-08 | Nouvelle structure en 4 onglets | Interface actuelle trop empilée ; un écran = une question |
 | 2026-12-08 | Signes ★ ✓ ≡ ✕ remplacés par des icônes | Ambiguïtés (✓ pour deux catégories), lisibilité |
+| 2026-12-08 | Nom : Chessknova | Choix du produit |
+| 2026-12-08 | Navigation précédent / suivant à droite, sous le pouce | Retour utilisateur : flèches trop à gauche |
+| 2026-12-08 | Exercices sur un échiquier à part, sans moteur | Solution connue (meilleur coup de la revue, problème Lichess) ; n'abîme pas la partie en cours |
+| 2026-12-08 | Défi du jour : problème du jour de Lichess | Base libre (CC0), API publique ouverte aux navigateurs ; pas de contenu à créer |

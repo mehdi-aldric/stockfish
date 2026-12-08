@@ -35,6 +35,18 @@ web/
 
 ## Fonctions
 
+* **4 onglets** : Accueil (importer, dernière partie, parties récentes),
+  Revue (bilan puis coup par coup), Analyse (moteur, placer, jouer),
+  Entraînement (série, défi du jour, Mes fautes).
+* **Coachs** : Coach Yassir, Henri, William ou Charlotte (réglages). Même
+  analyse pour tous, ton différent ; bouton pour écouter (synthèse vocale).
+* **Mes fautes** : chaque erreur, coup manqué ou gaffe du joueur devient un
+  exercice ; révision espacée (1, 3, 7, 21 jours), acquis à la 3e réussite.
+* **Défi du jour** : problème du jour de Lichess (API publique
+  `lichess.org/api/puzzle/daily`, base de problèmes sous licence CC0).
+* **Série** : jours d'affilée avec une revue ou un exercice réussi.
+* **Carte à partager** : image 1080 × 1350 du bilan, partagée par le menu du
+  téléphone (ou téléchargée).
 * **Analyse** : MultiPV, flèches, barre d'évaluation, profondeur en direct.
   Toucher la pastille d'évaluation joue le coup ; toucher le texte d'une ligne
   ouvre un **aperçu** (◀ ▶ pour parcourir, « Jouer jusqu'ici »).

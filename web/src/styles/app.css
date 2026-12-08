@@ -3014,3 +3014,74 @@ body.drilling .tabbar {
 body.drilling #app {
   padding-bottom: calc(var(--safe-bottom) + 20px);
 }
+
+/* Graphique aux couleurs Chessknova */
+.g-black {
+  fill: #23476e;
+}
+.g-white {
+  fill: #ffffff;
+}
+[data-theme='dark'] .g-black {
+  fill: #06121f;
+}
+[data-theme='dark'] .g-white {
+  fill: #dcebfa;
+}
+.g-line {
+  stroke: #86bfea;
+}
+.g-mid {
+  stroke: rgb(255 181 71 / 0.8);
+}
+.g-mark {
+  box-shadow: 0 0 0 2px #fff;
+}
+.graph.card {
+  padding: 8px;
+  overflow: hidden;
+}
+.graph-svg {
+  border-radius: 10px;
+}
+
+/* Bilan : boutons côte à côte */
+.sum-row {
+  display: flex;
+  gap: 8px;
+}
+.sum-row .btn {
+  min-height: 50px;
+}
+body[data-screen='summary'] #summary > .sum-row {
+  order: 4;
+}
+
+/* Premier affichage d'un bilan : la courbe se dessine de gauche à droite */
+body.reveal #graph .graph-svg,
+body.reveal #graph .g-mark {
+  animation: graph-draw 1.2s var(--ease-out) both;
+}
+body.reveal #graph .g-mark {
+  animation: mark-pop 0.4s var(--ease-spring) both;
+  animation-delay: 0.9s;
+}
+@keyframes graph-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes mark-pop {
+  from {
+    transform: scale(0);
+  }
+}
+body.reveal .acc-card {
+  animation: page-in 0.4s var(--ease-out) both;
+}
+body.reveal .acc-card + .acc-card {
+  animation-delay: 0.08s;
+}

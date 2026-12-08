@@ -11,6 +11,7 @@ import { type PositionEval, type Quality, QUALITY_ICONS, QUALITY_INFO, classifyM
 import { COACHES, type CoachId, coachAvatar, coachLabel } from './ui/coaches';
 import { type Key as SayKey, type Ctx as SayCtx, say, speak, stopSpeaking } from './ui/coachVoice';
 import { Drill, type DrillState } from './train/drill';
+import { drawShareCard, shareCanvas } from './ui/shareCard';
 import {
   type DailyPuzzle,
   type Exercise,
@@ -170,6 +171,9 @@ export class App {
   private daily: DailyPuzzle | null = loadJSON<DailyPuzzle>('daily');
   private dailyState: 'idle' | 'loading' | 'error' = 'idle';
   private harvested = new Set<string>();
+  /** Dernier bilan affiché (pour la carte à partager) et animation déjà jouée. */
+  private lastSum: { sum: ReturnType<typeof summarize>; quote: string } | null = null;
+  private animatedFor = '';
   private drill: {
     kind: 'fault' | 'daily';
     id: string;
@@ -1556,8 +1560,10 @@ export class App {
       </div>`;
     };
     const n = this.s.coach ? this.keyMoments().length : 0;
+    const quote = this.summaryText(moves, c => sum[c].accuracy);
+    this.lastSum = { sum, quote };
     el.innerHTML = `
-      ${this.coachBubble(this.summaryText(moves, c => sum[c].accuracy))}
+      ${this.coachBubble(quote)}
       <div class="acc-row">${accCard('white')}${accCard('black')}</div>
       ${
         this.mySide
@@ -1565,7 +1571,10 @@ export class App {
           : `<div class="side-pick"><button class="btn" data-action="my-side" data-v="white"><i class="dot w"></i>J'avais les Blancs</button><button class="btn" data-action="my-side" data-v="black"><i class="dot b"></i>J'avais les Noirs</button></div>`
       }
       ${n ? `<button class="btn primary wide sum-coach" data-action="coach-first">${icons.play}<span>Revoir les ${n} moments clés</span></button>` : ''}
-      <button class="btn wide" data-action="rev-moves">${icons.list}<span>Coup par coup</span></button>
+      <div class="btn-row sum-row">
+        <button class="btn" data-action="rev-moves">${icons.list}<span>Coup par coup</span></button>
+        <button class="btn" data-action="share-card">${icons.share}<span>Partager</span></button>
+      </div>
       <div class="card sum-card">
         <div class="sum-grid">
           <span class="sum-title">Détail des coups</span>
@@ -1582,6 +1591,63 @@ export class App {
         <p class="muted small">Touche un nombre pour voir ces coups.</p>
       </div>
       <button class="btn ghost wide" data-action="summary-redo">Relancer l'analyse</button>`;
+    this.animateSummary(el);
+  }
+
+  /** Premier affichage d'un bilan : les précisions défilent, la courbe se dessine. */
+  private animateSummary(el: HTMLElement): void {
+    const id = gameId(this.game) + (this.mySide ?? '');
+    if (this.animatedFor === id || document.body.dataset.screen !== 'summary') return;
+    this.animatedFor = id;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.body.classList.add('reveal');
+    setTimeout(() => document.body.classList.remove('reveal'), 1600);
+    for (const b of el.querySelectorAll<HTMLElement>('.acc-card .sum-acc')) {
+      const target = Number(b.textContent?.replace(',', '.'));
+      if (!Number.isFinite(target)) continue;
+      const t0 = performance.now();
+      const step = (t: number) => {
+        const k = Math.min(1, (t - t0) / 1100);
+        const v = target * (1 - Math.pow(1 - k, 3));
+        b.textContent = v.toFixed(1).replace('.', ',');
+        if (k < 1 && b.isConnected) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+  }
+
+  private async shareSummary(): Promise<void> {
+    const ls = this.lastSum;
+    if (!ls) return;
+    const h = this.game.headers;
+    const named = (n: string | undefined, d: string) => (n && n !== '?' ? n : d);
+    const sum = ls.sum;
+    this.toast('Préparation de l’image…');
+    try {
+      const canvas = await drawShareCard({
+        white: named(h.White, 'Blancs'),
+        black: named(h.Black, 'Noirs'),
+        whiteElo: h.WhiteElo,
+        blackElo: h.BlackElo,
+        result: h.Result && h.Result !== '*' ? h.Result : '–',
+        opening: (() => {
+          const line = this.game.line();
+          const o = this.book ? findOpening(this.book, [...line].reverse().map(n => n.fen).concat(this.game.root.fen)) : null;
+          return o ? `${o.eco} · ${o.name}` : undefined;
+        })(),
+        date: h.Date && /^\d{4}\.\d\d\.\d\d$/.test(h.Date) ? shortDate(new Date(h.Date.replace(/\./g, '-')).getTime()) : shortDate(Date.now()),
+        acc: [sum.white.accuracy, sum.black.accuracy],
+        elo: [sum.white.elo ?? null, sum.black.elo ?? null],
+        me: this.mySide,
+        counts: { white: sum.white.counts, black: sum.black.counts },
+        coach: this.s.coachId,
+        quote: ls.quote,
+      });
+      const r = await shareCanvas(canvas, 'bilan-chessknova.png');
+      if (r === 'downloaded') this.toast('Image enregistrée ✓');
+    } catch {
+      this.toast('Impossible de créer l’image');
+    }
   }
 
   /** Phrase d'ouverture du coach sur le bilan (ton du coach choisi). */
@@ -3155,6 +3221,9 @@ export class App {
         this.renderCoach();
         break;
       }
+      case 'share-card':
+        void this.shareSummary();
+        break;
       case 'daily-start':
         this.startDaily();
         break;
