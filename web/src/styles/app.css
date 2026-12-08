@@ -26,27 +26,27 @@
 
 /* ───────────── Thème Chessknova (docs/DESIGN.md) ───────────── */
 :root {
-  --sq-light: #eef6fd;
-  --sq-dark: #86bfea;
-  --bg: #f3f4f6;
-  --surface: #ffffff;
-  --surface-2: #eceef2;
-  --text: #15171c;
-  --muted: #5f6672;
-  --border: #e2e5ea;
-  --accent: #45b1f5;
-  --accent-strong: #2c9de8;
-  --accent-text: #0b2440;
-  --navy: #15171c;
+  --sq-light: #f3e8cf;
+  --sq-dark: #a98a66;
+  --bg: #fcf5e4;
+  --surface: #fffcf4;
+  --surface-2: #f3ead5;
+  --text: #151312;
+  --muted: #6e6657;
+  --border: #e8ddc4;
+  --accent: #151312;
+  --accent-strong: #151312;
+  --accent-text: #fcf5e4;
+  --navy: #151312;
   --sun: #ffb547;
   --danger: #e5383b;
-  --focus: #2c9de8;
-  --eval-white: #ffffff;
-  --eval-black: #2c2f36;
+  --focus: #151312;
+  --eval-white: #fffcf4;
+  --eval-black: #2a2622;
   --radius: 18px;
   --radius-sm: 12px;
   --radius-lg: 24px;
-  --shadow: 0 1px 2px rgb(14 42 71 / 0.06), 0 8px 24px -12px rgb(14 42 71 / 0.18);
+  --shadow: 0 1px 2px rgb(21 19 18 / 0.06), 0 8px 24px -12px rgb(21 19 18 / 0.18);
   --font-display: 'Satoshi', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-data: 'Geist', 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -79,19 +79,19 @@ body {
   }
 }
 [data-theme='dark'] {
-  --bg: #141518;
-  --surface: #1e2024;
-  --surface-2: #2a2c31;
-  --text: #f2f3f5;
-  --muted: #a3a8b1;
-  --border: #33363c;
-  --eval-black: #44474f;
-  --accent: #5cc0ff;
-  --accent-strong: #7fceff;
-  --accent-text: #06182b;
-  --navy: #0d0e10;
+  --bg: #12110f;
+  --surface: #1c1a17;
+  --surface-2: #27241f;
+  --text: #fcf5e4;
+  --muted: #b3aa96;
+  --border: #36322b;
+  --eval-black: #46413a;
+  --accent: #fcf5e4;
+  --accent-strong: #fcf5e4;
+  --accent-text: #151312;
+  --navy: #0b0a09;
   --danger: #ff6b5b;
-  --focus: #7fceff;
+  --focus: #fcf5e4;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
@@ -1206,6 +1206,10 @@ dialog::backdrop {
 }
 
 /* ───────────── Thèmes d'échiquier ───────────── */
+html[data-board='creme'] {
+  --sq-light: #f3e8cf;
+  --sq-dark: #a98a66;
+}
 html[data-board='sky'] {
   --sq-light: #eef6fd;
   --sq-dark: #86bfea;
@@ -2209,7 +2213,7 @@ cg-board square.move-dest:hover {
   width: 30px;
   height: 30px;
   flex: none;
-  filter: drop-shadow(0 3px 6px rgb(14 42 71 / 0.25));
+  color: var(--text);
 }
 .brand-name {
   font: 900 21px/1 var(--font-display);
@@ -3136,7 +3140,7 @@ body {
   --toolbar: 56px;
 }
 [data-theme='dark'] {
-  --eval-white: #f4f4f5;
+  --eval-white: #fcf5e4;
 }
 
 /* Barre du haut : collée en haut, fond plein (rien ne passe sous l'encoche) */

@@ -61,7 +61,7 @@ export const DEFAULTS: Settings = {
   skill: 8,
   elo: 1600,
   playSeconds: 1,
-  boardTheme: 'sky',
+  boardTheme: 'creme',
   pieceSet: 'cburnett',
   sounds: true,
   arrowLabels: true,

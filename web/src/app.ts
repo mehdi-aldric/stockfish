@@ -3149,7 +3149,7 @@ export class App {
     const t = this.s.theme;
     const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1b1a18' : '#f3efe8');
+    $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#12110f' : '#fcf5e4');
   }
 
   private save(): void {

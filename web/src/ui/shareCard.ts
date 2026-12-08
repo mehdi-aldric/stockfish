@@ -1,5 +1,6 @@
 import { QUALITY_INFO, type Quality } from '../chess/quality';
 import { COACHES, type CoachId, coachFace } from './coaches';
+import { KNIGHT_PATH, KNIGHT_VIEW } from './logo';
 
 export interface ShareData {
   white: string;
@@ -20,9 +21,10 @@ export interface ShareData {
 
 const W = 1080;
 const H = 1350;
-const NAVY = '#0e2a47';
-const SKY = '#45b1f5';
-const SUN = '#ffb547';
+const INK = '#151312';
+const CREAM = '#fcf5e4';
+const NAVY = INK;
+const SKY = '#e3cf9f';
 const DISPLAY = 'Satoshi, "Plus Jakarta Sans", system-ui, sans-serif';
 const BODY = '"Plus Jakarta Sans", system-ui, sans-serif';
 
@@ -43,24 +45,21 @@ function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, 
   ctx.closePath();
 }
 
-/** Logo : carré bleu nuit arrondi, étoile ciel, point soleil. */
+/** Logo : carré crème arrondi, cavalier noir. */
 function logo(ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void {
   roundRect(ctx, x, y, s, s, s * 0.26);
-  ctx.fillStyle = '#0a2039';
+  ctx.fillStyle = CREAM;
   ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(134,191,234,0.45)';
-  ctx.stroke();
-  ctx.fillStyle = SKY;
-  star(ctx, x + s / 2, y + s / 2, s * 0.32, s * 0.07);
-  ctx.fill();
-  ctx.fillStyle = '#eef6fd';
-  star(ctx, x + s / 2, y + s / 2, s * 0.17, s * 0.04);
-  ctx.fill();
-  ctx.fillStyle = SUN;
-  ctx.beginPath();
-  ctx.arc(x + s * 0.73, y + s * 0.27, s * 0.05, 0, Math.PI * 2);
-  ctx.fill();
+  const k = (s * 0.74) / KNIGHT_VIEW.h;
+  ctx.save();
+  ctx.translate(x + (s - KNIGHT_VIEW.w * k) / 2, y + s * 0.13);
+  ctx.scale(k, k);
+  ctx.translate(-KNIGHT_VIEW.x, -KNIGHT_VIEW.y);
+  ctx.translate(0, 1254);
+  ctx.scale(0.1, -0.1);
+  ctx.fillStyle = INK;
+  ctx.fill(new Path2D(KNIGHT_PATH));
+  ctx.restore();
 }
 
 function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
@@ -115,30 +114,30 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
 
   // Fond : bleu nuit, halo ciel en haut à droite
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#12355a');
-  bg.addColorStop(1, '#081d33');
+  bg.addColorStop(0, '#24201b');
+  bg.addColorStop(1, '#0d0c0b');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
   const glow = ctx.createRadialGradient(W - 120, 60, 0, W - 120, 60, 620);
-  glow.addColorStop(0, 'rgba(69,177,245,0.45)');
-  glow.addColorStop(1, 'rgba(69,177,245,0)');
+  glow.addColorStop(0, 'rgba(227,207,159,0.22)');
+  glow.addColorStop(1, 'rgba(227,207,159,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
   // Damier discret en bas
   ctx.globalAlpha = 0.05;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = CREAM;
   for (let r = 0; r < 3; r++) for (let f = 0; f < 14; f++) if ((r + f) % 2 === 0) ctx.fillRect(f * 80, H - 240 + r * 80, 80, 80);
   ctx.globalAlpha = 1;
 
   const P = 80;
   // En-tête
   logo(ctx, P, 72, 76);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = CREAM;
   ctx.font = `900 50px ${DISPLAY}`;
   ctx.textBaseline = 'middle';
   ctx.fillText('Chessknova', P + 100, 112);
   ctx.font = `600 26px ${BODY}`;
-  ctx.fillStyle = '#9fc0de';
+  ctx.fillStyle = '#b3aa96';
   ctx.textAlign = 'right';
   ctx.fillText(d.date ?? '', W - P, 112);
   ctx.textAlign = 'left';
@@ -152,7 +151,7 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
   // Joueurs + résultat
   y = 300;
   ctx.font = `900 44px ${DISPLAY}`;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = CREAM;
   const res = d.result.replace('1/2-1/2', '½-½');
   const resW = ctx.measureText(res).width;
   const colW = (W - 2 * P - resW - 60) / 2;
@@ -174,22 +173,22 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
     const x = P + i * (cw + 30);
     const me = d.me === side;
     roundRect(ctx, x, y, cw, ch, 40);
-    ctx.fillStyle = me ? '#ffffff' : 'rgba(255,255,255,0.08)';
+    ctx.fillStyle = me ? CREAM : 'rgba(252,245,228,0.08)';
     ctx.fill();
     if (me) {
       ctx.lineWidth = 6;
       ctx.strokeStyle = SKY;
       ctx.stroke();
     }
-    const fg = me ? NAVY : '#ffffff';
-    const sub = me ? '#4b6077' : '#9fc0de';
+    const fg = me ? NAVY : CREAM;
+    const sub = me ? '#6e6657' : '#b3aa96';
     // pastille du camp
     ctx.beginPath();
     ctx.arc(x + 52, y + 62, 14, 0, Math.PI * 2);
-    ctx.fillStyle = side === 'white' ? '#ffffff' : '#0b1b2d';
+    ctx.fillStyle = side === 'white' ? CREAM : INK;
     ctx.fill();
     ctx.lineWidth = 3;
-    ctx.strokeStyle = me ? '#c7d6e5' : '#6f8fae';
+    ctx.strokeStyle = me ? '#e8ddc4' : '#8a8170';
     ctx.stroke();
     ctx.font = `700 28px ${BODY}`;
     ctx.fillStyle = sub;
@@ -203,7 +202,7 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
     const elo = d.elo[i];
     if (elo) {
       ctx.font = `700 24px ${BODY}`;
-      ctx.fillStyle = me ? '#2c9de8' : SKY;
+      ctx.fillStyle = me ? INK : SKY;
       ctx.textAlign = 'right';
       ctx.fillText(`Elo estimé ${elo}`, x + cw - 36, y + 262);
       ctx.textAlign = 'left';
@@ -224,7 +223,7 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
     ctx.fillStyle = info.color;
     ctx.globalAlpha = counts[q] ? 1 : 0.35;
     ctx.fill();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = CREAM;
     if (q === 'best') {
       star(ctx, cx, y, 22, 9, 5);
       ctx.fill();
@@ -237,7 +236,7 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
     ctx.font = `900 46px ${DISPLAY}`;
     ctx.fillText(String(counts[q]), cx, y + 84);
     ctx.font = `600 21px ${BODY}`;
-    ctx.fillStyle = '#9fc0de';
+    ctx.fillStyle = '#b3aa96';
     ctx.fillText(info.label, cx, y + 126);
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
@@ -263,15 +262,15 @@ export async function drawShareCard(d: ShareData): Promise<HTMLCanvasElement> {
     ctx.textAlign = 'left';
   }
   ctx.font = `700 24px ${BODY}`;
-  ctx.fillStyle = '#9fc0de';
+  ctx.fillStyle = '#b3aa96';
   ctx.fillText(`Coach ${coach.name}`, P + 156, y + 44);
   ctx.font = `600 32px ${BODY}`;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = CREAM;
   lines.forEach((l, i) => ctx.fillText(l, P + 156, y + 92 + i * 44));
 
   // Pied
   ctx.font = `700 26px ${BODY}`;
-  ctx.fillStyle = '#9fc0de';
+  ctx.fillStyle = '#b3aa96';
   ctx.textAlign = 'center';
   ctx.fillText('Revois tes parties avec un coach · Chessknova', W / 2, H - 70);
   return c;

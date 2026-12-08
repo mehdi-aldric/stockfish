@@ -1,8 +1,9 @@
 /** Thèmes d'échiquier (couleurs des cases) et jeux de pièces. */
-export type BoardTheme = 'sky' | 'wood' | 'green' | 'blue' | 'marble';
+export type BoardTheme = 'creme' | 'sky' | 'wood' | 'green' | 'blue' | 'marble';
 export type PieceSet = 'cburnett' | 'merida' | 'chessnut' | 'fantasy';
 
 export const BOARD_THEMES: Record<BoardTheme, { label: string; light: string; dark: string }> = {
+  creme: { label: 'Crème', light: '#f3e8cf', dark: '#a98a66' },
   sky: { label: 'Ciel', light: '#eef6fd', dark: '#86bfea' },
   wood: { label: 'Bois', light: '#ecd7b3', dark: '#a87b55' },
   green: { label: 'Vert', light: '#eeeed2', dark: '#769656' },
