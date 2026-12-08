@@ -7,7 +7,7 @@ import { Chess, type Square } from 'chess.js';
 
 import { Game, type MoveNode } from './chess/game';
 import { type OpeningBook, findOpening, loadOpenings, positionKey } from './chess/openings';
-import { type PositionEval, type Quality, QUALITY_INFO, classifyMove } from './chess/quality';
+import { type PositionEval, type Quality, QUALITY_INFO, classifyMove, expectedPoints } from './chess/quality';
 import { formatLine, localizeSan, parseUci, uciLineToSan } from './chess/notation';
 import {
   type SetupState,
@@ -67,7 +67,7 @@ const ROLE_NAMES: Record<Role, string> = {
 };
 const pieceHtml = (p: Piece) => `<span class="cg-wrap mini"><piece class="${p.color} ${p.role}"></piece></span>`;
 /** Évaluation issue de l'analyse de partie : niveau de budget et ligne principale. */
-type RevEval = PositionEval & { tier: number; pv?: string[] };
+type RevEval = PositionEval & { tier: number; pv?: string[]; second?: Score };
 /** Clé d'évaluation : position + trait + roques + en passant (sans compteurs). */
 const evKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 /** Profondeur minimale pour juger un coup. */
@@ -88,7 +88,7 @@ const REVIEW_TIER = { fast: 1, precise: 2, max: 3 } as const;
 const REVIEW_GO_BOOK = 'nodes 80000 movetime 1000';
 /** Centipions bornés à ±1000 (mat = ±1000), point de vue des Blancs. */
 const cpOf = (s: Score) => (s.type === 'mate' ? (s.value >= 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, s.value)));
-const Q_ORDER: Quality[] = ['brilliant', 'best', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
+const Q_ORDER: Quality[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const shortDate = (ms: number) => {
   const d = new Date(ms);
@@ -166,8 +166,19 @@ export class App {
     this.loadFromUrl();
     for (const [k, t, v, d, b] of loadJSON<Array<[string, 'cp' | 'mate', number, number, string]>>('evals') ?? [])
       this.evals.set(k, { score: { type: t, value: v }, depth: d, best: b || undefined });
-    for (const [k, t, v, d, b, tier, pv] of loadJSON<Array<[string, 'cp' | 'mate', number, number, string, number, string]>>('revEvals') ?? [])
-      this.revEvals.set(k, { score: { type: t, value: v }, depth: d, best: b || undefined, tier, pv: pv ? pv.split(' ') : [] });
+    for (const [k, t, v, d, b, tier, pv, sec] of loadJSON<
+      Array<[string, 'cp' | 'mate', number, number, string, number, string, string?]>
+    >('revEvals') ?? []) {
+      const [st, sv] = (sec ?? '').split(':');
+      this.revEvals.set(k, {
+        score: { type: t, value: v },
+        depth: d,
+        best: b || undefined,
+        tier,
+        pv: pv ? pv.split(' ') : [],
+        second: st === 'cp' || st === 'mate' ? { type: st, value: Number(sv) } : undefined,
+      });
+    }
     if (this.s.enginePref === null) this.s.enginePref = defaultPreference(this.device);
   }
 
@@ -606,7 +617,32 @@ export class App {
     const before = this.evalOf(n.parent.fen);
     const after = this.evalOf(n.fen);
     if (!before || !after || before.depth < MIN_Q_DEPTH || after.depth < MIN_Q_DEPTH) return;
-    return classifyMove(before, after, n.uci, this.turnOf(n.parent.fen), n.parent.fen);
+    const mover = this.turnOf(n.parent.fen);
+    return classifyMove(before, after, n.uci, mover, n.parent.fen, {
+      scale: this.s.scale,
+      rating: this.ratingOf(mover),
+      second: (before as RevEval).second,
+      prevOppLoss: this.epLoss(n.parent),
+      legalMoves: new Chess(n.parent.fen).moves().length,
+    });
+  }
+
+  /** Classement du joueur (en-têtes PGN), s'il est connu. */
+  private ratingOf(c: Color): number | undefined {
+    const v = c === 'white' ? this.game.headers.WhiteElo : this.game.headers.BlackElo;
+    return v && /^\d{3,4}$/.test(v) ? Number(v) : undefined;
+  }
+
+  /** Points attendus perdus par le coup qui mène à ce nœud (0 si inconnu). */
+  private epLoss(n: MoveNode): number {
+    if (!n.parent) return 0;
+    const before = this.evalOf(n.parent.fen);
+    const after = this.evalOf(n.fen);
+    if (!before || !after) return 0;
+    const mover = this.turnOf(n.parent.fen);
+    const r = this.ratingOf(mover);
+    const ep = (sc: Score) => (mover === 'white' ? expectedPoints(sc, r) : 1 - expectedPoints(sc, r));
+    return Math.max(0, ep(before.score) - ep(after.score));
   }
 
   /** Mémorise l'évaluation de la ligne principale du moteur pour une position. */
@@ -731,7 +767,7 @@ export class App {
     if (pool.borrowed) {
       this.setOpt('UCI_LimitStrength', false);
       this.setOpt('Skill Level', 20);
-      this.setOpt('MultiPV', 1);
+      this.setOpt('MultiPV', 2);
     }
     this.reviewPump();
   }
@@ -820,6 +856,7 @@ export class App {
         depth: Math.max(res.depth, MIN_Q_DEPTH),
         best: res.pv[0],
         pv: res.pv,
+        second: res.second ? toWhitePov(res.second, this.turnOf(fen)) : undefined,
         tier: book ? 0 : REVIEW_TIER[speed],
       });
       this.reuseLine(fen);
@@ -863,7 +900,16 @@ export class App {
       const all = [...this.revEvals.entries()].slice(-1500);
       saveJSON(
         'revEvals',
-        all.map(([key, x]) => [key, x.score.type, x.score.value, x.depth, x.best ?? '', x.tier, (x.pv ?? []).slice(0, 12).join(' ')]),
+        all.map(([key, x]) => [
+          key,
+          x.score.type,
+          x.score.value,
+          x.depth,
+          x.best ?? '',
+          x.tier,
+          (x.pv ?? []).slice(0, 12).join(' '),
+          x.second ? `${x.second.type}:${x.second.value}` : '',
+        ]),
       );
     }, 1500);
   }
@@ -1808,6 +1854,11 @@ export class App {
             ['max', 'Max'],
           ])}</div>
           <p class="muted small">Même budget pour chaque position, réparti sur ${poolSize(this.device)} moteur${poolSize(this.device) > 1 ? 's' : ''} en parallèle : Rapide 250 000 positions examinées, Précise 700 000 (proche de Lichess), Max 2,5 millions. Les coups de théorie sont évalués très vite.</p>
+          <div class="row"><span class="lbl">Barème des coups</span>${seg('scale', s.scale, [
+            ['chesscom', 'Chess.com'],
+            ['lichess', 'Lichess'],
+          ])}</div>
+          <p class="muted small">Chess.com : 10 catégories (Excellent, Très bien, Coup manqué…), seuils adaptés au niveau des joueurs. Lichess : seuils fixes, plus sévères sur les gaffes.</p>
           <div class="row"><span class="lbl">Sons</span>${seg('sounds', String(s.sounds), [
             ['true', 'Oui'],
             ['false', 'Non'],
@@ -2126,6 +2177,14 @@ export class App {
         s.reviewSpeed = v as Settings['reviewSpeed'];
         this.save();
         this.markSeg(el);
+        break;
+      case 'scale':
+        e.preventDefault();
+        s.scale = v as Settings['scale'];
+        this.save();
+        this.markSeg(el);
+        this.renderMoves();
+        this.updateArrows();
         break;
       case 'first':
       case 'back':

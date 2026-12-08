@@ -27,6 +27,8 @@ export interface Settings {
   arrowLabels: boolean;
   /** Analyse de toute la partie : rapide (≈1 s/position) ou précise (≈3 s). */
   reviewSpeed: 'fast' | 'precise' | 'max';
+  /** Barème de classement des coups. */
+  scale: 'chesscom' | 'lichess';
   chesscomUser: string;
   lichessUser: string;
   gamesSource: 'chesscom' | 'lichess' | 'text';
@@ -55,6 +57,7 @@ export const DEFAULTS: Settings = {
   sounds: true,
   arrowLabels: true,
   reviewSpeed: 'precise',
+  scale: 'chesscom',
   chesscomUser: '',
   lichessUser: '',
   gamesSource: 'chesscom',

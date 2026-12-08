@@ -7,6 +7,8 @@ export interface PoolResult {
   score: Score;
   depth: number;
   pv: string[];
+  /** Score du 2e meilleur coup (même point de vue), si le moteur en a trouvé un. */
+  second?: Score;
 }
 
 /**
@@ -49,7 +51,8 @@ export class ReviewPool {
     const started = first[0].status === 'fulfilled' ? [...first, ...rest] : rest;
     for (const r of started) {
       if (r.status !== 'fulfilled') continue;
-      r.value.engine.setOption('MultiPV', 1);
+      // Deux lignes : le 2e choix sert à repérer le « seul bon coup ».
+      r.value.engine.setOption('MultiPV', 2);
       r.value.engine.newGame();
       pool.slots.push({ engine: r.value.engine, busy: false, own: r.value });
     }
@@ -93,8 +96,9 @@ export class ReviewPool {
         fen,
         go,
         onInfo: info => {
-          if (info.multipv !== 1 || info.bound) return;
-          last = { score: info.score, depth: info.depth, pv: info.pv };
+          if (info.bound) return;
+          if (info.multipv === 1) last = { score: info.score, depth: info.depth, pv: info.pv, second: last?.second };
+          else if (info.multipv === 2 && last) last.second = info.score;
         },
         onBestMove: done,
       });

@@ -1,17 +1,61 @@
 import { Chess, type Square } from 'chess.js';
 import { type Score, winningChances } from '../engine/uci';
 
-export type Quality = 'brilliant' | 'best' | 'good' | 'book' | 'inaccuracy' | 'mistake' | 'blunder';
+export type Quality =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'book'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'miss'
+  | 'blunder';
 
 export const QUALITY_INFO: Record<Quality, { label: string; symbol: string; color: string }> = {
   brilliant: { label: 'Brillant', symbol: '!!', color: '#1baca6' },
-  best: { label: 'Meilleur', symbol: '★', color: '#5c8bb0' },
-  good: { label: 'Bon', symbol: '✓', color: '#81b64c' },
+  great: { label: 'Excellent', symbol: '!', color: '#5c8bb0' },
+  best: { label: 'Meilleur', symbol: '★', color: '#7fa650' },
+  excellent: { label: 'Très bien', symbol: '✓', color: '#96bc4b' },
+  good: { label: 'Bon', symbol: '✓', color: '#9aab86' },
   book: { label: 'Théorique', symbol: '≡', color: '#a88865' },
   inaccuracy: { label: 'Imprécision', symbol: '?!', color: '#e6b400' },
   mistake: { label: 'Erreur', symbol: '?', color: '#e58f2a' },
+  miss: { label: 'Coup manqué', symbol: '✕', color: '#ee6b55' },
   blunder: { label: 'Gaffe', symbol: '??', color: '#ca3431' },
 };
+
+/** Barème de classement des coups. */
+export type Scale = 'chesscom' | 'lichess';
+
+/**
+ * Pente de la courbe « points attendus » selon le niveau : chez un joueur à
+ * 900 Elo, une position à −3 n'est pas encore perdue ; chez un maître, si.
+ * (Lichess utilise une pente fixe de 0,00368 pour tous.)
+ */
+export function epSlope(rating = 1500): number {
+  const r = Math.max(400, Math.min(3000, rating));
+  return 0.0013 + 0.0000012 * r;
+}
+
+/** Points attendus (0–1) du point de vue des Blancs. Mat = 1 ou 0. */
+export function expectedPoints(s: Score, rating = 1500): number {
+  if (s.type === 'mate') return s.value > 0 ? 1 : 0;
+  return 1 / (1 + Math.exp(-epSlope(rating) * s.value));
+}
+
+export interface ClassifyOptions {
+  scale?: Scale;
+  /** Classement du joueur qui a joué le coup (pour la courbe des points attendus). */
+  rating?: number;
+  /** Score du 2e meilleur coup dans la position de départ (point de vue des Blancs). */
+  second?: Score;
+  /** Points attendus perdus par l'adversaire au coup précédent (pour « coup manqué »). */
+  prevOppLoss?: number;
+  /** Nombre de coups légaux dans la position de départ. */
+  legalMoves?: number;
+}
 
 /** Évaluation d'une position, toujours du point de vue des Blancs. */
 export interface PositionEval {
@@ -75,9 +119,12 @@ export function mateJudgement(before: Score, after: Score, mover: 'white' | 'bla
 }
 
 /**
- * Qualité d'un coup d'après la perte de chances de gain (échelle -1…1, comme
- * Lichess) du camp qui a joué : ≥ 0,3 gaffe, ≥ 0,2 erreur, ≥ 0,1 imprécision.
- * Les coups qui touchent à un mat suivent les règles de mat de Lichess.
+ * Qualité d'un coup. Barème Chess.com (défaut de l'app) : perte de « points
+ * attendus » selon une courbe adaptée au niveau, ≤ 0,02 très bien, ≤ 0,05 bon,
+ * ≤ 0,10 imprécision, ≤ 0,20 erreur, au-delà gaffe ; « excellent » = seul bon
+ * coup ou punition immédiate d'une gaffe, « coup manqué » = ne pas punir la
+ * faute de l'adversaire.
+ * Barème Lichess : perte de chances de gain ≥ 0,1 / 0,2 / 0,3 et règles de mat.
  */
 export function classifyMove(
   before: PositionEval,
@@ -85,19 +132,49 @@ export function classifyMove(
   uci: string,
   mover: 'white' | 'black',
   fenBefore?: string,
+  opts: ClassifyOptions = {},
 ): Quality {
   const sign = mover === 'white' ? 1 : -1;
-  const wcBefore = sign * winningChances(before.score);
-  const wcAfter = sign * winningChances(after.score);
-  const loss = Math.max(0, wcBefore - wcAfter);
-  const mate = mateJudgement(before.score, after.score, mover);
-  if (mate) return mate;
-  if (mate === undefined) {
-    if (loss >= 0.3) return 'blunder';
-    if (loss >= 0.2) return 'mistake';
-    if (loss >= 0.1) return 'inaccuracy';
+  const isEngineBest = before.best === uci;
+  if (opts.scale !== 'chesscom') {
+    const wcBefore = sign * winningChances(before.score);
+    const wcAfter = sign * winningChances(after.score);
+    const loss = Math.max(0, wcBefore - wcAfter);
+    const mate = mateJudgement(before.score, after.score, mover);
+    if (mate) return mate;
+    if (mate === undefined) {
+      if (loss >= 0.3) return 'blunder';
+      if (loss >= 0.2) return 'mistake';
+      if (loss >= 0.1) return 'inaccuracy';
+    }
+    const isBest = isEngineBest || loss < 0.005;
+    if (isBest && fenBefore && wcAfter > -0.1 && wcBefore < 0.9 && isSacrifice(fenBefore, uci)) return 'brilliant';
+    return isEngineBest ? 'best' : 'good';
   }
-  const isBest = before.best === uci || loss < 0.005;
-  if (isBest && fenBefore && wcAfter > -0.1 && wcBefore < 0.9 && isSacrifice(fenBefore, uci)) return 'brilliant';
-  return before.best === uci ? 'best' : 'good';
+
+  const ep = (sc: Score) => (mover === 'white' ? expectedPoints(sc, opts.rating) : 1 - expectedPoints(sc, opts.rating));
+  const epBefore = ep(before.score);
+  const epAfter = ep(after.score);
+  let loss = Math.max(0, epBefore - epAfter);
+  // Mat plus long ou position toujours matée : pas une faute en soi.
+  if (before.score.type === 'mate' && after.score.type === 'mate' && Math.sign(before.score.value) === Math.sign(after.score.value))
+    loss = 0;
+  // Ne pas punir une faute de l'adversaire (on rend l'avantage qu'il venait d'offrir).
+  if (loss > 0.1 && (opts.prevOppLoss ?? 0) >= 0.1 && epBefore > 0.6) return 'miss';
+  if (loss > 0.2) return 'blunder';
+  if (loss > 0.1) return 'mistake';
+  if (loss > 0.05) return 'inaccuracy';
+  const isBest = isEngineBest || loss < 0.005;
+  if (isBest) {
+    if (fenBefore && epAfter > 0.45 && epBefore < 0.95 && isSacrifice(fenBefore, uci)) return 'brilliant';
+    // Seul bon coup : le 2e choix du moteur aurait coûté cher.
+    if (opts.second && (opts.legalMoves ?? 2) > 1 && epAfter > 0.3) {
+      const secondLoss = epBefore - ep(opts.second);
+      if (secondLoss >= 0.15) return 'great';
+    }
+    // Punir tout de suite une gaffe de l'adversaire (comme Chess.com).
+    if ((opts.prevOppLoss ?? 0) >= 0.2 && epAfter >= 0.7) return 'great';
+    return 'best';
+  }
+  return loss <= 0.02 ? 'excellent' : 'good';
 }

@@ -29,7 +29,7 @@ export function graphSvg(points: GraphPoint[], currentId: number): string {
   const cur = points.findIndex(p => p.id === currentId);
   const marks = points
     .map((p, i) =>
-      p.quality === 'blunder' || p.quality === 'mistake' || p.quality === 'brilliant'
+      p.quality === 'blunder' || p.quality === 'mistake' || p.quality === 'miss' || p.quality === 'brilliant' || p.quality === 'great'
         ? `<span class="g-mark" style="left:${(x(i) / W) * 100}%;top:${y(vals[i]).toFixed(1)}%;background:${QUALITY_INFO[p.quality].color}"></span>`
         : '',
     )

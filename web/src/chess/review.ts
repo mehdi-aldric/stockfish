@@ -53,9 +53,12 @@ export function eloFromAcpl(acpl: number): number {
 
 const emptyCounts = (): Record<Quality, number> => ({
   brilliant: 0,
+  great: 0,
   best: 0,
+  excellent: 0,
   good: 0,
   book: 0,
+  miss: 0,
   inaccuracy: 0,
   mistake: 0,
   blunder: 0,
