@@ -4,9 +4,9 @@
  */
 import { QUALITY_INFO, qualityGlyph } from '../chess/quality';
 import { type Progress, type RecentGame, outcomeOf } from '../progress';
+import { esc } from './dom';
 import { icons } from './icons';
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = (x: number | null, d = 1) => (x == null ? '–' : x.toFixed(d).replace('.', ','));
 const day = (ms: number) => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 

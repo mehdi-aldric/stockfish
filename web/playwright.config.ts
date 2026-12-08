@@ -18,7 +18,7 @@ export default defineConfig({
     serviceWorkers: 'block',
   },
   webServer: {
-    command: 'npx vite preview --port 4174 --strictPort',
+    command: 'npx vite preview --port 4174 --strictPort --bypass-lock',
     url: 'http://localhost:4174',
     reuseExistingServer: true,
     timeout: 30_000,

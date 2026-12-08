@@ -1496,8 +1496,7 @@ cg-board square.check {
   white-space: nowrap;
 }
 .players small,
-.glist small,
-.sum-side small {
+.glist small {
   color: var(--muted);
   font-weight: 500;
 }
@@ -1523,36 +1522,7 @@ cg-board square.check {
 .summary > .btn.wide:only-child {
   margin-top: 0;
 }
-.sum-grid {
-  display: grid;
-  grid-template-columns: 1fr minmax(64px, auto) minmax(64px, auto);
-  align-items: center;
-  column-gap: 6px;
-  row-gap: 2px;
-}
-.sum-title {
-  font-weight: 800;
-}
-.sum-side {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 700;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.sum-lbl {
-  font-size: 14px;
-}
-.sum-lbl .q {
-  display: inline-block;
-  min-width: 20px;
-  margin: 0;
-}
+
 .sum-acc {
   text-align: center;
   font-size: 20px;
@@ -1688,25 +1658,7 @@ cg-board square.check {
   display: none;
 }
 
-.sum-elo {
-  text-align: center;
-  font-size: 18px;
-  color: var(--accent);
-  padding-bottom: 2px;
-}
-.sum-sub,
-.sum-cp {
-  font-size: 12px;
-  color: var(--muted);
-}
-.sum-cp {
-  text-align: center;
-  padding-bottom: 6px;
-}
-
 /* Bilan : relancer / masquer côte à côte */
-.sum-actions { display: flex; gap: 8px; margin-top: 8px; }
-.sum-actions .btn { flex: 1; }
 
 /* ───────── Coach : explication des coups ───────── */
 .coach {
@@ -1732,22 +1684,7 @@ cg-board square.check {
   align-items: center;
   gap: 10px;
 }
-.coach-badge {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--qc);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 15px;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--qc) 45%, transparent);
-}
-.coach.in .coach-badge {
-  animation: coach-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
-}
+
 @keyframes coach-pop {
   from {
     transform: scale(0.4);
@@ -1823,13 +1760,10 @@ body.retrying .evalbar {
   user-select: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .coach.in,
-  .coach.in .coach-badge {
+  .coach.in {
     animation: none;
   }
 }
-.sum-coach{margin-top:8px;width:100%}
-
 
 /* ═════════════ Charte Chessknova : formes, typographie, profondeur ═════════════ */
 body {
@@ -1846,7 +1780,6 @@ h3,
 }
 .eval-big,
 .sum-acc,
-.sum-elo,
 .evalbar-text,
 .depth,
 .score,
@@ -2258,12 +2191,6 @@ body[data-view='review'][data-screen='board'] .back-btn {
 }
 
 /* Choix de l'outil (Analyse) */
-.mode-tabs {
-  margin: 0 var(--gap) 6px;
-}
-body:not([data-view='analysis']) .mode-tabs {
-  display: none;
-}
 
 /* Barre d'onglets */
 .tabbar {
@@ -2411,69 +2338,7 @@ body[data-screen='summary'] #summary {
   font-size: 15px;
   line-height: 1.4;
 }
-.hero-game {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px 12px;
-  align-items: center;
-  width: 100%;
-  padding: 14px 16px;
-  text-align: left;
-  color: var(--text);
-  font: inherit;
-  border: 0;
-}
-.hg-players {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-weight: 700;
-  min-width: 0;
-}
-.hg-players span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hg-res {
-  font: 900 20px var(--font-display);
-}
-.hg-acc {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  font-family: var(--font-display);
-}
-.hg-acc b {
-  font-size: 26px;
-  font-weight: 900;
-  letter-spacing: -0.03em;
-}
-.hg-acc small {
-  font: 600 12px var(--font-body);
-  color: var(--muted);
-}
-.hg-go {
-  grid-column: 1 / -1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 44px;
-  border-radius: 999px;
-  background: var(--navy);
-  color: #fff;
-  font-weight: 800;
-}
-[data-theme='dark'] .hg-go {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-.hg-go svg {
-  width: 18px;
-  height: 18px;
-}
+
 .list {
   padding: 4px;
 }
@@ -2587,11 +2452,7 @@ body[data-screen='summary'] #summary {
   color: var(--muted);
   font-size: 12px;
 }
-.tile.soon {
-  opacity: 0.6;
-  box-shadow: none;
-  border: 1.5px dashed var(--border);
-}
+
 .badge {
   position: absolute;
   top: 12px;
@@ -2641,49 +2502,7 @@ body[data-screen='summary'] #summary {
   box-shadow: none;
   border: 0;
 }
-.acc-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.acc-card {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 14px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  min-width: 0;
-}
-.acc-card.me {
-  outline: 2px solid var(--accent);
-}
-.acc-who {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: 700 12.5px var(--font-body);
-  color: var(--muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.acc-card .sum-acc {
-  font-size: 40px;
-  line-height: 1.05;
-}
-.acc-elo {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.acc-elo b {
-  color: var(--accent-strong);
-  font-family: var(--font-data);
-}
-.sum-card {
-  padding: 12px 14px;
-}
+
 .btn.wide {
   width: 100%;
   min-height: 50px;
@@ -2714,7 +2533,6 @@ body[data-screen='summary'] #summary {
 
 /* Grand écran */
 @media (min-width: 760px) and (min-aspect-ratio: 1/1) {
-  .mode-tabs,
   #page {
     grid-column: 1 / -1;
   }
@@ -2747,18 +2565,14 @@ body[data-screen='summary'] #players {
 body[data-screen='summary'] #summary > .bubble {
   order: 1;
 }
-body[data-screen='summary'] #summary > .acc-row {
-  order: 2;
-}
+
 body[data-screen='summary'] #graph {
   order: 3;
 }
 body[data-screen='summary'] #summary > .btn {
   order: 4;
 }
-body[data-screen='summary'] #summary > .sum-card {
-  order: 5;
-}
+
 body[data-screen='summary'] #summary > .ghost {
   order: 6;
 }
@@ -2769,16 +2583,7 @@ body[data-screen='summary'] #summary > .progress,
 body[data-screen='summary'] #summary > p {
   order: 2;
 }
-.side-pick {
-  display: flex;
-  gap: 8px;
-}
-body[data-screen='summary'] #summary > .side-pick {
-  order: 2;
-}
-.side-pick .btn {
-  min-height: 46px;
-}
+
 [data-theme='dark'] .dot.b {
   box-shadow: 0 0 0 1.5px #a9bed6;
 }
@@ -3051,16 +2856,6 @@ body.drilling #app {
 }
 
 /* Bilan : boutons côte à côte */
-.sum-row {
-  display: flex;
-  gap: 8px;
-}
-.sum-row .btn {
-  min-height: 50px;
-}
-body[data-screen='summary'] #summary > .sum-row {
-  order: 4;
-}
 
 /* Premier affichage d'un bilan : la courbe se dessine de gauche à droite */
 body.reveal #graph .graph-svg,
@@ -3083,12 +2878,6 @@ body.reveal #graph .g-mark {
   from {
     transform: scale(0);
   }
-}
-body.reveal .acc-card {
-  animation: page-in 0.4s var(--ease-out) both;
-}
-body.reveal .acc-card + .acc-card {
-  animation-delay: 0.08s;
 }
 
 /* Choix du coach (réglages) */
@@ -3131,8 +2920,7 @@ body.reveal .acc-card + .acc-card {
   line-height: 1.25;
 }
 
-
-/* ═════════════ v4 : palette neutre, barres pleines, Bilan façon tableau ═════════════ */
+/* ═════════════ Palette neutre, barres pleines, Bilan façon tableau ═════════════ */
 body {
   background-image: none;
 }
@@ -3255,8 +3043,7 @@ body[data-view='analysis'] #toast {
 .card,
 .moves,
 .tile,
-.bubble-body,
-.acc-card {
+.bubble-body {
   box-shadow: none;
   border: 1px solid var(--border);
 }
@@ -3301,152 +3088,6 @@ body[data-view='analysis'] #players {
 .btn.big {
   min-height: 56px;
   font-size: 17px;
-}
-.link-btn {
-  align-self: center;
-  margin-top: -4px;
-  padding: 6px 12px;
-  border: 0;
-  background: none;
-  color: var(--accent-strong);
-  font: 700 14px var(--font-body);
-}
-.last-game {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  width: 100%;
-  padding: 16px;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-}
-.lg-k {
-  font: 800 11.5px var(--font-body);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.lg-t {
-  font: 900 21px/1.2 var(--font-display);
-  letter-spacing: -0.02em;
-}
-.lg-s {
-  color: var(--muted);
-  font-size: 13px;
-}
-.lg-acc {
-  display: flex;
-  gap: 18px;
-  margin: 6px 0 4px;
-}
-.lg-acc span {
-  display: flex;
-  flex-direction: column;
-}
-.lg-acc small {
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-.lg-acc b {
-  font: 900 26px/1.1 var(--font-display);
-}
-.lg-go {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 46px;
-  margin-top: 8px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  font-weight: 800;
-}
-.lg-go svg {
-  width: 18px;
-  height: 18px;
-}
-.coach-row {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 74%;
-  gap: 10px;
-  margin: 0 -14px;
-  padding: 2px 14px 6px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.coach-row::-webkit-scrollbar {
-  display: none;
-}
-.cc {
-  scroll-snap-align: start;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 14px;
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-}
-.cc.on {
-  border-color: var(--ac);
-  background: color-mix(in srgb, var(--ac) 8%, var(--surface));
-}
-.cc b {
-  margin-top: 6px;
-  font: 900 17px var(--font-display);
-}
-.cc small {
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.cc q {
-  margin: 8px 0 10px;
-  font-size: 13.5px;
-  line-height: 1.35;
-  quotes: '« ' ' »';
-}
-.cc-pick {
-  margin-top: auto;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  font-weight: 800;
-  font-size: 13px;
-}
-.cc.on .cc-pick {
-  background: var(--ac);
-  color: #fff;
-}
-.chips-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 42px;
-  padding: 0 14px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: 700 14px var(--font-body);
-}
-.pill svg {
-  width: 18px;
-  height: 18px;
-  color: var(--accent-strong);
 }
 
 /* ───── Bilan : tableau comme Chess.com / Chessigma ───── */
@@ -3713,7 +3354,6 @@ body[data-screen='summary'] #app {
   font-size: 12.5px;
 }
 /* Pendant un match : pas de moteur visible, pas d'onglets de mode. */
-body.matching .mode-tabs,
 body.matching .card.engine,
 body.matching #varbar {
   display: none;
@@ -3776,7 +3416,7 @@ body.matching #varbar {
   }
 }
 
-/* ═════════════ v5 : Accueil en vignettes, onglets plus grands ═════════════ */
+/* ═════════════ Accueil en vignettes, onglets du bas ═════════════ */
 :root {
   --tabbar: 64px;
   --edge: color-mix(in srgb, var(--text) 13%, var(--border));
@@ -3850,13 +3490,11 @@ body[data-view='home'] .streak-chip {
 }
 /* Relief : bord inférieur plus épais, s'enfonce au toucher */
 .h-act,
-.hc,
 .ht,
 .ring-face {
   transition: transform 0.12s var(--ease-out), box-shadow 0.12s var(--ease-out);
 }
 .h-act,
-.hc,
 .ht {
   border: 1px solid var(--border);
   background: var(--surface);
@@ -3864,7 +3502,6 @@ body[data-view='home'] .streak-chip {
   box-shadow: 0 4px 0 var(--edge);
 }
 .h-act:active,
-.hc:active,
 .ht:active {
   transform: translateY(3px);
   box-shadow: 0 1px 0 var(--edge);
@@ -3899,90 +3536,7 @@ body[data-view='home'] .streak-chip {
   box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 55%, var(--bg));
 }
 /* Carrousel de vignettes */
-.h-car {
-  display: flex;
-  gap: 12px;
-  margin: 0 -14px;
-  padding: 2px 14px 8px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.h-car::-webkit-scrollbar {
-  display: none;
-}
-.hc {
-  flex: none;
-  width: min(46vw, 210px);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 10px 10px 12px;
-  border-radius: 22px;
-  text-align: left;
-  scroll-snap-align: start;
-}
-.hc .mini-board {
-  margin-bottom: 8px;
-}
-.hc small {
-  font: 700 10.5px var(--font-body);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.hc b {
-  font: 800 15.5px/1.2 var(--font-display);
-}
-.hc-sub {
-  font-size: 13px;
-  color: var(--muted);
-}
-.hc-acc {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-}
-.hc-acc em {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  font: 700 13px var(--font-data);
-  font-style: normal;
-}
-.hc-acc em.me {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-.mini-board {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: 14px;
-  overflow: hidden;
-}
-.mini-board i {
-  position: relative;
-  background: var(--sq-light);
-}
-.mini-board i.d {
-  background: var(--sq-dark);
-}
-.mini-board i.hl::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgb(255 214 64 / 0.45);
-}
-.mini-board img {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-}
+
 /* Coachs en ronds */
 .rings {
   display: grid;
@@ -4085,9 +3639,8 @@ body[data-view='home'] .streak-chip {
 }
 @media (prefers-reduced-motion: reduce) {
   .h-act,
-  .hc,
-  .ht,
-  .ring-face {
+.ht,
+.ring-face {
     transition: none;
   }
 }
@@ -4161,7 +3714,7 @@ body[data-view='home'] .streak-chip {
   height: 18px;
   color: var(--muted);
 }
-/* v5.1 : damier dès le haut, coachs en disques simples, actions plus fines */
+/* Accueil : damier dès le haut, coachs en disques, actions fines */
 body[data-view='home'] .topbar {
   position: relative;
   background: transparent;
@@ -4221,7 +3774,7 @@ body[data-view='home']::before {
   white-space: nowrap;
   font-size: 14.5px;
 }
-/* v5.2 : Accueil plus compact en haut */
+/* Accueil : haut compact */
 body[data-view='home']::before {
   background-size: 28px 28px;
 }
@@ -4377,7 +3930,7 @@ body[data-mode='setup'] .cap-bar {
   font: 800 19px var(--font-data);
 }
 
-/* ═════════════ v6 : progression, thèmes, menu Outils, réglages avancés ═════════════ */
+/* ═════════════ Progression, thèmes, menu Outils, réglages avancés ═════════════ */
 /* Barre de mode (Placer / Jouer) : remplace les onglets Analyser · Placer · Jouer */
 .mode-bar {
   display: none;
@@ -4582,7 +4135,6 @@ details.adv > summary small {
   gap: 6px;
   font-size: 13.5px;
 }
-.pg-bl .q-glyph,
 .pg-bl svg {
   width: 16px;
   height: 16px;

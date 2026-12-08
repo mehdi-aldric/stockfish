@@ -35,11 +35,22 @@ web/
 
 ## Fonctions
 
-- **Affronter les coachs** (onglet Entraînement) : Charlotte ~400, Yassir ~800, William ~1200, Henri ~1600 Elo. Stockfish ne descend pas sous 1320 : chaque coach fait une recherche courte à plusieurs lignes puis tire son coup (les coups faibles ont plus de chances de passer aux bas niveaux, plus quelques coups au hasard). Niveaux estimés, pas mesurés. Une réplique par coup selon sa personnalité (`src/play/banter.ts`), voix en option, bilan V/N/D par coach.
+* **Affronter les coachs** (onglet Entraînement) : Charlotte ~400, Yassir ~800, William ~1200, Henri ~1600 Elo. Stockfish ne descend pas sous 1320 : chaque coach fait une recherche courte à plusieurs lignes puis tire son coup (les coups faibles ont plus de chances de passer aux bas niveaux, plus quelques coups au hasard). Niveaux estimés, pas mesurés. Une réplique par coup selon sa personnalité (`src/play/banter.ts`), voix en option, bilan V/N/D par coach.
 
-* **4 onglets** : Accueil (importer, dernière partie, parties récentes),
-  Revue (bilan puis coup par coup), Analyse (moteur, placer, jouer),
-  Entraînement (série, défi du jour, Mes fautes, matchs contre les coachs).
+* **4 onglets** : Accueil (importer, à reprendre, accès rapides),
+  Bilan (résumé puis coup par coup), Analyse (moteur ; Placer, Jouer contre
+  Stockfish, Partager dans le menu Outils), Entraînement (série, défi du jour,
+  Mes fautes, matchs contre les coachs, exercices par thème).
+* **Ma progression** (`src/progress.ts`, `src/ui/progressView.ts`) : précision
+  et Elo estimé partie par partie, fautes par partie, phase où tu perds des
+  points, bilan par ouverture, historique des 200 dernières parties.
+* **Import automatique** : avec un pseudo Chess.com et/ou Lichess (réglages),
+  tes nouvelles parties sont récupérées à l'ouverture (au plus toutes les
+  20 min) ; elles sont analysées quand tu les ouvres.
+* **Exercices par thème** : fourchette, clouage, mat en 1/2… tirés au hasard
+  dans la base Lichess (`lichess.org/api/puzzle/next?angle=…`), 3 niveaux.
+* **Mes données** (`src/backup.ts`) : export / import d'un fichier JSON de
+  sauvegarde (tout reste sur l'appareil ; caches du moteur exclus).
 * **Coachs** : Coach Yassir, Henri, William ou Charlotte (réglages). Même
   analyse pour tous, ton différent ; bouton pour écouter (synthèse vocale).
 * **Mes fautes** : chaque erreur, coup manqué ou gaffe du joueur devient un
@@ -106,6 +117,8 @@ cd web
 npm install
 npm run dev        # http://localhost:5173 (et l'URL réseau affichée, pour le téléphone)
 npm test           # tests Vitest
+npm run e2e        # tests de bout en bout Playwright (après npm run build ; Lichess simulé)
+LIVE=1 npm run e2e # idem avec les vrais appels à Lichess
 npm run build      # build de prod dans dist/
 npm run preview    # sert dist/ avec les en-têtes COOP/COEP
 ```

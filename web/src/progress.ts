@@ -1,7 +1,9 @@
 /**
  * Historique des parties et statistiques de progression (fonctions pures).
  */
+import type { Game } from './chess/game';
 import type { Quality } from './chess/quality';
+import { shortDate } from './ui/dom';
 
 /** Ce qu'on retient de ta partie une fois analysée (ton camp uniquement). */
 export interface GameStat {
@@ -167,4 +169,33 @@ export function freshGames<T extends { id: string; date: number }>(games: T[], s
     .filter(g => !seen.has(g.id))
     .sort((a, b) => b.date - a.date)
     .slice(0, max);
+}
+
+/** Identifiant stable d'une partie (en-têtes + nombre de coups + dernier coup). */
+export const gameId = (g: Game) => {
+  const h = g.headers;
+  const line = g.line();
+  return [h.White, h.Black, h.Date, h.Result, line.length, line.at(-1)?.san].join('|');
+};
+
+/** Entrée d'historique pour une partie (null si elle n'a pas de coups). */
+export function recentOf(g: Game, side: 'white' | 'black' | null, old?: RecentGame): RecentGame | null {
+  if (g.line().length < 2) return null;
+  const h = g.headers;
+  const named = (n: string | undefined, d: string) => (n && n !== '?' ? n : d);
+  const elo = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
+  return {
+    ...old,
+    id: gameId(g),
+    white: named(h.White, 'Blancs'),
+    black: named(h.Black, 'Noirs'),
+    result: h.Result ?? '*',
+    date: h.Date && /^\d{4}\.\d\d\.\d\d$/.test(h.Date) ? shortDate(new Date(h.Date.replace(/\./g, '-')).getTime()) : '',
+    side: side ?? old?.side ?? null,
+    pgn: g.pgn(),
+    acc: old?.acc ?? null,
+    at: Date.now(),
+    welo: elo(h.WhiteElo),
+    belo: elo(h.BlackElo),
+  };
 }
