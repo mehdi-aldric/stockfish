@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Analyser sa partie d'échecs gratuitement avec Stockfish · Chessknova</title>
+    <meta name="description" content="Analyse ta partie d'échecs gratuitement avec Stockfish 19 : importe-la depuis Chess.com ou Lichess, obtiens ta précision, ton Elo de la partie et les explications d'un coach sur chaque erreur. Sans compte, en français." />
+    <link rel="canonical" href="https://chessknova.com/analyse-partie-echecs" />
+    <meta name="theme-color" content="#fcf5e4" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Chessknova" />
+    <meta property="og:url" content="https://chessknova.com/analyse-partie-echecs" />
+    <meta property="og:title" content="Analyser sa partie d'échecs gratuitement avec Stockfish" />
+    <meta property="og:description" content="Précision, Elo de la partie, erreurs expliquées par un coach : analyse ta partie Chess.com ou Lichess en un clic, sans compte." />
+    <meta property="og:image" content="https://chessknova.com/icons/icon-512.png" />
+    <meta property="og:locale" content="fr_FR" />
+    <link rel="icon" href="/icons/icon.svg?v=2" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/satoshi-900.woff2" as="font" type="font/woff2" crossorigin />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "HowTo",
+            "name": "Analyser sa partie d'échecs gratuitement",
+            "inLanguage": "fr",
+            "totalTime": "PT2M",
+            "tool": [{ "@type": "HowToTool", "name": "Chessknova (navigateur ou téléphone)" }],
+            "step": [
+              { "@type": "HowToStep", "name": "Importer la partie", "text": "Entre ton pseudo Chess.com ou Lichess, ou colle le PGN de la partie." },
+              { "@type": "HowToStep", "name": "Lancer l'analyse", "text": "Stockfish 19 évalue chaque coup directement dans ton navigateur." },
+              { "@type": "HowToStep", "name": "Lire le bilan", "text": "Précision, Elo de la partie et qualité de chaque coup, de Brillant à Gaffe." },
+              { "@type": "HowToStep", "name": "Revoir les moments clés", "text": "Le coach explique chaque erreur et montre le meilleur coup." }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              { "@type": "Question", "name": "L'analyse est-elle vraiment gratuite ?", "acceptedAnswer": { "@type": "Answer", "text": "Oui. Stockfish tourne dans ton navigateur : il n'y a ni abonnement, ni limite d'analyses par jour." } },
+              { "@type": "Question", "name": "Faut-il créer un compte ?", "acceptedAnswer": { "@type": "Answer", "text": "Non. Ton pseudo Chess.com ou Lichess suffit pour retrouver tes parties, et ta progression reste enregistrée sur ton appareil." } },
+              { "@type": "Question", "name": "La précision est-elle la même que sur Chess.com ?", "acceptedAnswer": { "@type": "Answer", "text": "Elle en est proche : la formule a été étalonnée sur de vraies parties analysées par Chess.com. Un écart de quelques points reste normal, car chaque site utilise sa propre méthode." } },
+              { "@type": "Question", "name": "Ça marche sur téléphone ?", "acceptedAnswer": { "@type": "Answer", "text": "Oui, sur iPhone comme sur Android, et même hors ligne une fois l'app ouverte une première fois. Tu peux l'ajouter à ton écran d'accueil." } },
+              { "@type": "Question", "name": "Mes parties sont-elles envoyées sur un serveur ?", "acceptedAnswer": { "@type": "Answer", "text": "Non. L'analyse se fait sur ton appareil. Seules les positions d'ouverture peuvent être demandées à la base publique de Lichess pour gagner du temps." } }
+            ]
+          }
+        ]
+      }
+    </script>
+    <style>
+      @font-face { font-family: 'Satoshi'; src: url('/fonts/satoshi-900.woff2') format('woff2'); font-weight: 800 900; font-display: swap; }
+      @font-face { font-family: 'Satoshi'; src: url('/fonts/satoshi-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+      @font-face { font-family: 'Plus Jakarta Sans'; src: url('/fonts/plus-jakarta-sans.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+      :root {
+        --bg: #fcf5e4; --surface: #fffcf4; --surface-2: #f3ead5; --text: #151312; --muted: #6e6657; --border: #e8ddc4;
+        --display: 'Satoshi', 'Plus Jakarta Sans', system-ui, sans-serif; --body: 'Plus Jakarta Sans', system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #151312; --surface: #1e1b18; --surface-2: #27241f; --text: #fcf5e4; --muted: #b3aa96; --border: #34302a; }
+        .cta { background: var(--text) !important; color: var(--bg) !important; }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 400 17px/1.65 var(--body); }
+      a { color: inherit; }
+      .wrap { max-width: 680px; margin: 0 auto; padding: 0 20px; }
+      header { display: flex; align-items: center; justify-content: space-between; padding: 16px 0; }
+      .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; font: 900 21px/1 var(--display); letter-spacing: -0.03em; }
+      .mark { width: 22px; height: 30px; color: var(--text); }
+      .top-cta { font: 700 14px/1 var(--display); padding: 11px 16px; border-radius: 999px; background: var(--surface-2); text-decoration: none; }
+      h1 { font: 900 clamp(32px, 8vw, 46px)/1.05 var(--display); letter-spacing: -0.035em; margin: 28px 0 14px; }
+      h2 { font: 900 26px/1.15 var(--display); letter-spacing: -0.03em; margin: 44px 0 10px; }
+      h3 { font: 800 19px/1.25 var(--display); letter-spacing: -0.02em; margin: 22px 0 4px; }
+      .lead { font-size: 19px; color: var(--muted); margin: 0 0 22px; }
+      .cta { display: inline-flex; align-items: center; gap: 10px; background: #151312; color: #fcf5e4; text-decoration: none; font: 800 17px/1 var(--display); padding: 17px 26px; border-radius: 999px; box-shadow: 0 10px 24px -12px rgb(21 19 18 / 0.5); }
+      .cta svg { width: 18px; height: 18px; }
+      .note { font-size: 14px; color: var(--muted); margin-top: 10px; }
+      .steps { list-style: none; padding: 0; margin: 18px 0 0; counter-reset: s; display: grid; gap: 12px; }
+      .steps li { counter-increment: s; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px 16px 62px; position: relative; }
+      .steps li::before { content: counter(s); position: absolute; left: 16px; top: 16px; width: 32px; height: 32px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; font: 900 16px/1 var(--display); }
+      .steps b { font-family: var(--display); font-weight: 800; }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 18px; margin: 18px 0; }
+      .card small { display: block; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; margin-bottom: 8px; }
+      table { width: 100%; border-collapse: collapse; font-size: 15px; }
+      td, th { padding: 7px 4px; text-align: left; }
+      th { font: 800 15px/1.2 var(--display); }
+      td.n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+      tr + tr td { border-top: 1px solid var(--border); }
+      .q { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font: 800 11px/1 var(--display); margin-right: 8px; vertical-align: -5px; }
+      .big { font: 900 30px/1 var(--display); letter-spacing: -0.03em; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .grid2 > div { background: var(--surface-2); border-radius: 16px; padding: 14px; }
+      details { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 18px; margin: 10px 0; }
+      summary { cursor: pointer; font: 800 17px/1.3 var(--display); list-style: none; }
+      summary::-webkit-details-marker { display: none; }
+      summary::after { content: '+'; float: right; font-weight: 900; }
+      details[open] summary::after { content: '–'; }
+      details p { margin: 10px 0 0; color: var(--muted); }
+      .final { text-align: center; padding: 34px 0 10px; }
+      footer { color: var(--muted); font-size: 14px; padding: 36px 0 48px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/"><svg class="mark" viewBox="356 234 540 742" aria-hidden="true"><g transform="translate(0,1254) scale(.1,-.1)" fill="currentColor"><path d="M5727 10073 c2 -16 19 -142 38 -281 19 -138 38 -285 41 -325 l5 -72 -228 -180 c-125 -99 -354 -282 -508 -406 -309 -250 -295 -233 -340 -394 -61 -215 -104 -278 -420 -620 -474 -511 -528 -571 -544 -595 -13 -19 -17 -57 -19 -190 -5 -246 -29 -214 285 -381 179 -95 273 -139 295 -139 44 0 254 97 279 129 11 14 44 75 73 136 146 307 462 476 1005 540 230 27 357 81 483 207 113 113 200 271 246 448 28 106 37 62 29 -144 -10 -241 -45 -374 -159 -598 -138 -273 -281 -443 -863 -1023 -271 -271 -505 -513 -568 -590 -424 -512 -568 -974 -456 -1465 26 -111 67 -248 78 -254 4 -3 34 27 67 67 842 1026 2030 1770 3344 2095 l155 39 7 54 c10 86 9 354 -2 521 -75 1114 -584 2048 -1560 2865 -182 152 -743 583 -759 583 -4 0 -6 -12 -4 -27z m6 -1495 c-168 -278 -151 -263 -437 -403 -144 -71 -257 -134 -300 -167 -119 -92 -114 -89 -87 -43 13 22 49 83 79 135 124 214 110 202 387 345 181 94 268 146 373 226 36 27 67 49 68 49 2 0 -35 -64 -83 -142z M6550 9624 c0 -1 46 -37 103 -80 1038 -791 1591 -1695 1749 -2858 24 -174 32 -657 15 -906 l-7 -115 51 105 c342 704 405 1433 183 2122 -278 862 -858 1398 -1799 1663 -112 32 -295 75 -295 69z M7800 5584 c-1494 -362 -2471 -920 -3124 -1784 l-87 -115 840 -3 c462 -1 1221 -1 1687 0 l847 3 -59 44 c-32 25 -116 101 -185 170 -179 178 -273 328 -327 523 -24 89 -23 327 2 418 73 265 281 525 604 755 82 59 89 59 -198 -11z M4235 3462 c-16 -11 -153 -144 -304 -298 l-274 -279 2598 -3 c1429 -1 2600 0 2603 3 6 6 -532 555 -567 577 -42 28 -4010 27 -4056 0z"/></g></svg><span>Chessknova</span></a>
+        <a class="top-cta" href="/">Ouvrir l'app</a>
+      </header>
+
+      <main>
+        <h1>Analyser sa partie d'échecs gratuitement</h1>
+        <p class="lead">Importe ta partie Chess.com ou Lichess et découvre en deux minutes où elle s'est jouée : ta précision, ton Elo sur la partie et chaque erreur expliquée par un coach. Stockfish 19, sans compte et sans abonnement.</p>
+        <a class="cta" href="/"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Analyser ma partie</a>
+        <p class="note">Gratuit · en français · sur ordinateur et téléphone</p>
+
+        <h2>En 4 étapes</h2>
+        <ol class="steps">
+          <li><b>Importe ta partie.</b> Entre ton pseudo Chess.com ou Lichess : tes dernières parties s'affichent. Tu peux aussi coller le PGN de n'importe quelle partie.</li>
+          <li><b>Lance l'analyse.</b> Stockfish 19, l'un des moteurs d'échecs les plus forts au monde, évalue chaque coup directement dans ton navigateur.</li>
+          <li><b>Lis ton bilan.</b> Précision de chaque joueur, Elo de la partie et nombre de coups par qualité, de « Brillant » à « Gaffe ».</li>
+          <li><b>Revois les moments clés.</b> Le coach s'arrête sur les coups qui ont changé la partie, explique ce qui n'allait pas et montre le meilleur coup.</li>
+        </ol>
+
+        <h2>Ce que tu obtiens</h2>
+        <div class="card">
+          <small>Exemple de bilan</small>
+          <div class="grid2">
+            <div><div class="muted">Précision</div><div class="big">84,1</div></div>
+            <div><div class="muted">Elo de la partie</div><div class="big">1150</div></div>
+          </div>
+          <table style="margin-top:12px">
+            <tr><td><span class="q" style="background:#5bb99f">!!</span>Brillant</td><td class="n">0</td></tr>
+            <tr><td><span class="q" style="background:#4f86e0">!</span>Excellent</td><td class="n">1</td></tr>
+            <tr><td><span class="q" style="background:#5aa448">★</span>Meilleur</td><td class="n">23</td></tr>
+            <tr><td><span class="q" style="background:#e9b33a">?!</span>Imprécision</td><td class="n">2</td></tr>
+            <tr><td><span class="q" style="background:#ec8a3c">?</span>Erreur</td><td class="n">1</td></tr>
+            <tr><td><span class="q" style="background:#d6403a">??</span>Gaffe</td><td class="n">0</td></tr>
+          </table>
+        </div>
+
+        <h3>La précision</h3>
+        <p>Une note de 0 à 100 qui résume la qualité de tes coups. Chaque coup est comparé au meilleur coup de Stockfish : plus tu perds de chances de gagner, plus la note baisse. Notre formule a été étalonnée sur de vraies parties analysées par Chess.com, pour que les chiffres te parlent.</p>
+
+        <h3>L'Elo de la partie</h3>
+        <p>Le niveau auquel tu as joué <em>cette</em> partie. Une partie solide peut valoir 300 points de plus que ton classement, une partie ratée 300 de moins : c'est un bon moyen de repérer tes jours avec et tes jours sans.</p>
+
+        <h3>La qualité de chaque coup</h3>
+        <p>Brillant, excellent, meilleur, très bien, bon, théorique, imprécision, erreur, coup manqué, gaffe : chaque coup reçoit une étiquette. Touche une catégorie pour sauter directement aux coups concernés.</p>
+
+        <h3>Un coach qui explique</h3>
+        <p>Savoir qu'un coup est une erreur ne suffit pas. Le coach te dit pourquoi : pièce laissée en prise, menace oubliée, fourchette ratée… et te montre la suite que Stockfish aurait jouée.</p>
+
+        <h3>Des exercices tirés de tes erreurs</h3>
+        <p>Les positions où tu t'es trompé deviennent des exercices à rejouer plus tard. C'est la méthode la plus efficace pour ne plus refaire les mêmes fautes.</p>
+
+        <h2>Pourquoi analyser ses parties ?</h2>
+        <p>Les joueurs qui progressent le plus vite ne sont pas ceux qui jouent le plus, mais ceux qui relisent leurs parties. Une analyse de deux minutes après chaque partie suffit pour repérer tes erreurs récurrentes : ouvertures mal connues, pièces oubliées, finales gâchées. Commence par les parties perdues, puis par celles gagnées de justesse.</p>
+
+        <h2>Questions fréquentes</h2>
+        <details><summary>L'analyse est-elle vraiment gratuite ?</summary><p>Oui. Stockfish tourne dans ton navigateur : il n'y a ni abonnement, ni limite d'analyses par jour.</p></details>
+        <details><summary>Faut-il créer un compte ?</summary><p>Non. Ton pseudo Chess.com ou Lichess suffit pour retrouver tes parties, et ta progression reste enregistrée sur ton appareil.</p></details>
+        <details><summary>La précision est-elle la même que sur Chess.com ?</summary><p>Elle en est proche : la formule a été étalonnée sur de vraies parties analysées par Chess.com. Un écart de quelques points reste normal, car chaque site utilise sa propre méthode.</p></details>
+        <details><summary>Ça marche sur téléphone ?</summary><p>Oui, sur iPhone comme sur Android, et même hors ligne une fois l'app ouverte une première fois. Tu peux l'ajouter à ton écran d'accueil.</p></details>
+        <details><summary>Mes parties sont-elles envoyées sur un serveur ?</summary><p>Non. L'analyse se fait sur ton appareil. Seules les positions d'ouverture peuvent être demandées à la base publique de Lichess pour gagner du temps.</p></details>
+
+        <div class="final">
+          <h2 style="margin-top:0">Prêt à voir ta dernière partie autrement ?</h2>
+          <a class="cta" href="/"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Analyser ma partie</a>
+        </div>
+      </main>
+
+      <footer>Chessknova · analyse d'échecs avec Stockfish 19 · <a href="/">chessknova.com</a></footer>
+    </div>
+  </body>
+</html>
