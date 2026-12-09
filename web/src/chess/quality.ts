@@ -53,9 +53,10 @@ export type Scale = 'chesscom' | 'lichess';
  * (Lichess utilise une pente fixe de 0,00368 pour tous.)
  */
 export function epSlope(rating = 1500): number {
-  // Calée sur des bilans Chess.com réels : ≈ 0,0018 vers 900 Elo.
+  // Recalée sur des bilans Chess.com réels (déc. 2026) : vers 600 Elo,
+  // Chess.com compte bien plus d'erreurs qu'une courbe plate ne le ferait.
   const r = Math.max(400, Math.min(3000, rating));
-  return 0.001 + 0.0000009 * r;
+  return 0.0025 + 0.0000004 * r;
 }
 
 /** Points attendus (0–1) du point de vue des Blancs. Mat = 1 ou 0. */

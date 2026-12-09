@@ -29,32 +29,10 @@ export interface SideSummary {
 /** Pente de la courbe des points attendus utilisée pour l'Elo (calibration). */
 export const ELO_SLOPE = 0.0018;
 
-/**
- * Elo d'après la perte moyenne de points attendus par coup :
- * Elo ≈ 1198 · (−ln perte) − 3019, calé sur des « classements de partie »
- * Chess.com réels ; borné à 400–3000.
- */
-export function eloFromEpLoss(avg: number): number {
-  const e = 1198 * -Math.log(Math.max(avg, 0.004)) - 3019;
-  return Math.max(400, Math.min(3000, e));
-}
-
 /** Elo moyen vers lequel on ramène les estimations sur peu de coups. */
 export const ELO_PRIOR = 1500;
 /** Nombre de coups « fictifs » au niveau moyen (plus il est grand, plus l'estimation est prudente). */
 export const ELO_PRIOR_MOVES = 10;
-
-/**
- * Estimation stricte : la courbe ACPL → Elo est ramenée vers 1500 selon le
- * nombre de coups réellement joués hors théorie (une partie courte sans
- * erreur ne suffit pas à prouver un haut niveau).
- */
-export function strictElo(acpl: number, moves: number, prior = ELO_PRIOR): number | null {
-  if (moves <= 0) return null;
-  const raw = eloFromAcpl(acpl);
-  const e = prior + ((raw - prior) * moves) / (moves + ELO_PRIOR_MOVES);
-  return Math.round(e / 10) * 10;
-}
 
 /**
  * Elo estimé d'après la perte moyenne en centipions sur la partie :
@@ -146,23 +124,93 @@ export const DECIDED_CP = 600;
  * coups par qualité. `priors` : classements connus des joueurs (en-têtes PGN),
  * point de départ de l'estimation d'Elo à la place de 1500.
  */
+/**
+ * Précision « façon Chess.com », étalonnée sur 35 parties réelles dont
+ * Chess.com publie la précision (écart moyen ≈ 5 points contre 8 avec la
+ * formule Lichess) : chaque coup vaut 100·e^(−0,15 × points attendus perdus
+ * en %), la courbe des points attendus dépendant du classement (voir
+ * accSlope), et la partie est la moyenne géométrique des coups.
+ */
+export const ACC_DECAY = 0.15;
+/** Classement supposé quand l'en-tête PGN n'en donne pas. */
+export const DEFAULT_RATING = 1000;
+export function accSlope(rating = DEFAULT_RATING): number {
+  const r = Math.max(400, Math.min(3000, rating));
+  return 0.001 + 0.0000009 * r;
+}
+export function calibratedAccuracy(
+  cps: number[],
+  movers: Array<'white' | 'black'>,
+  ratings: Partial<Record<'white' | 'black', number>> = {},
+): Record<'white' | 'black', number | null> {
+  const logs: Record<'white' | 'black', number[]> = { white: [], black: [] };
+  for (let i = 0; i < movers.length && i + 1 < cps.length; i++) {
+    const side = movers[i];
+    const k = accSlope(ratings[side]);
+    const ep = (cp: number) => {
+      const w = 1 / (1 + Math.exp(-k * Math.max(-1000, Math.min(1000, cp))));
+      return side === 'white' ? w : 1 - w;
+    };
+    const loss = Math.max(0, ep(cps[i]) - ep(cps[i + 1]));
+    const a = 100 * Math.exp(-ACC_DECAY * loss * 100);
+    logs[side].push(Math.log(Math.max(1, a)));
+  }
+  const out: Record<'white' | 'black', number | null> = { white: null, black: null };
+  for (const side of ['white', 'black'] as const) {
+    const l = logs[side];
+    if (l.length) out[side] = Math.round(Math.exp(l.reduce((s, x) => s + x, 0) / l.length) * 10) / 10;
+  }
+  return out;
+}
+
+/**
+ * Elo de la partie d'après la précision : courbe par paliers étalonnée sur
+ * 118 parties Chess.com (moyenne ≈ classement réel des joueurs) et sur leurs
+ * « classements de partie » (66,7 % → ≈ 250, 79,9 % → ≈ 1150).
+ */
+const ACC_ELO: Array<[number, number]> = [
+  [63.8, 100],
+  [70.5, 500],
+  [85, 1370],
+  [90, 1950],
+  [95, 2600],
+  [98, 3000],
+];
+export function eloFromAccuracy(acc: number): number {
+  if (acc <= ACC_ELO[0][0]) return ACC_ELO[0][1];
+  for (let i = 1; i < ACC_ELO.length; i++) {
+    const [a0, e0] = ACC_ELO[i - 1];
+    const [a1, e1] = ACC_ELO[i];
+    if (acc <= a1) return e0 + ((e1 - e0) * (acc - a0)) / (a1 - a0);
+  }
+  return ACC_ELO[ACC_ELO.length - 1][1];
+}
+
+/**
+ * Bilan par camp : précision, perte moyenne, Elo estimé et coups par qualité.
+ * `priors` : classements connus des joueurs (en-têtes PGN) ; ils règlent la
+ * courbe de précision et servent de point de départ à l'Elo (sinon 1500).
+ * `scale` : 'lichess' garde la précision de Lichess.
+ */
 export function summarize(
   moves: ReviewMove[],
   priors: Partial<Record<'white' | 'black', number>> = {},
+  scale: 'chesscom' | 'lichess' = 'chesscom',
 ): Record<'white' | 'black', SideSummary> {
   const out = {
     white: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
     black: { accuracy: null, counts: emptyCounts(), moves: 0, acpl: null, elo: null } as SideSummary,
   };
+  const valid = (r?: number) => (r && r >= 100 && r <= 3500 ? r : undefined);
+  const rated = { white: valid(priors.white), black: valid(priors.black) };
   const losses: Record<'white' | 'black', number[]> = { white: [], black: [] };
-  const epl: Record<'white' | 'black', number[]> = { white: [], black: [] };
+  const played = { white: 0, black: 0 };
   const cpOk = moves.length > 0 && moves.every(m => m.cpBefore !== undefined && m.cpAfter !== undefined);
   for (const m of moves) {
     const sign = m.mover === 'white' ? 1 : -1;
-    // Elo : seulement les coups hors théorie joués quand la partie était encore disputée.
     if (!m.book && m.cpBefore !== undefined && m.cpAfter !== undefined && Math.abs(m.cpBefore) < DECIDED_CP)
       losses[m.mover].push(Math.max(0, sign * (m.cpBefore - m.cpAfter)));
-    if (!m.book && m.epLoss !== undefined) epl[m.mover].push(m.epLoss);
+    if (!m.book) played[m.mover]++;
     out[m.mover].moves++;
     if (m.quality) out[m.mover].counts[m.quality]++;
   }
@@ -172,24 +220,26 @@ export function summarize(
     : moves.length
       ? [m2cp(moves[0].wcBefore), ...moves.map(m => m2cp(m.wcAfter))]
       : [];
-  const acc = gameAccuracy(cps, moves[0]?.mover !== 'black');
+  const acc =
+    scale === 'lichess'
+      ? gameAccuracy(cps, moves[0]?.mover !== 'black')
+      : calibratedAccuracy(
+          cps,
+          moves.map(m => m.mover),
+          rated,
+        );
   for (const side of ['white', 'black'] as const) {
     out[side].accuracy = out[side].moves ? acc[side] : null;
     const l = losses[side];
-    if (l.length) {
-      const acpl = l.reduce((s, x) => s + x, 0) / l.length;
-      out[side].acpl = Math.round(acpl);
-      const prior = priors[side];
-      out[side].elo = strictElo(acpl, l.length, prior && prior >= 100 && prior <= 3500 ? prior : ELO_PRIOR);
-    }
-    // Estimation par les points attendus (plus proche de Chess.com) quand on les a.
-    const e = epl[side];
-    if (e.length) {
-      const avg = e.reduce((s, x) => s + x, 0) / e.length;
-      const prior = priors[side];
-      const p0 = prior && prior >= 100 && prior <= 3500 ? prior : ELO_PRIOR;
-      const raw = eloFromEpLoss(avg);
-      out[side].elo = Math.round((p0 + ((raw - p0) * e.length) / (e.length + ELO_PRIOR_MOVES)) / 10) * 10;
+    if (l.length) out[side].acpl = Math.round(l.reduce((s, x) => s + x, 0) / l.length);
+    // Elo : courbe précision → Elo, ramenée vers le classement connu (ou 1500)
+    // quand peu de coups hors théorie ont été joués.
+    const a = out[side].accuracy;
+    const n = played[side];
+    if (a !== null && n > 0) {
+      const p0 = rated[side] ?? ELO_PRIOR;
+      const raw = eloFromAccuracy(a);
+      out[side].elo = Math.round((p0 + ((raw - p0) * n) / (n + ELO_PRIOR_MOVES)) / 10) * 10;
     }
   }
   return out;

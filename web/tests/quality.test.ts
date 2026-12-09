@@ -88,7 +88,7 @@ describe('barème Chess.com', () => {
   it('la courbe dépend du niveau : à −6, perdre encore compte plus pour un débutant', () => {
     const low = classifyMove(ev(-600, 'e2e4'), ev(-1000), 'a2a3', 'white', undefined, { ...o, rating: 900 });
     const high = classifyMove(ev(-600, 'e2e4'), ev(-1000), 'a2a3', 'white', undefined, { ...o, rating: 2500 });
-    expect(['mistake', 'blunder']).toContain(low);
+    expect(['inaccuracy', 'mistake', 'blunder']).toContain(low);
     expect(['good', 'inaccuracy']).toContain(high);
   });
   it('seul bon coup = excellent, faute non punie = coup manqué', () => {

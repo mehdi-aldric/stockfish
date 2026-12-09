@@ -1787,7 +1787,7 @@ export class App {
       return;
     }
     const rated = (v?: string) => (v && /^\d{3,4}$/.test(v) ? Number(v) : undefined);
-    const sum = summarize(moves, { white: rated(this.game.headers.WhiteElo), black: rated(this.game.headers.BlackElo) });
+    const sum = summarize(moves, { white: rated(this.game.headers.WhiteElo), black: rated(this.game.headers.BlackElo) }, this.s.scale);
     this.rememberStats(sum, moves);
     this.harvestFaults(moves);
     this.markActive();

@@ -118,6 +118,24 @@ describe('Bilan', () => {
   });
 });
 
+describe('précision étalonnée sur Chess.com', () => {
+  it('sans perte = 100, une gaffe fait chuter, courbe précision → Elo croissante', async () => {
+    const { calibratedAccuracy, eloFromAccuracy } = await import('../src/chess/review');
+    const flat = calibratedAccuracy([0, 0, 0, 0, 0], ['white', 'black', 'white', 'black']);
+    expect(flat.white).toBe(100);
+    const g = calibratedAccuracy([0, 0, 0, -300, -300, -300], ['white', 'black', 'white', 'black', 'white']);
+    expect(g.black).toBe(100);
+    expect(g.white!).toBeLessThan(70);
+    // Points de repère Chess.com : 66,7 % ≈ 250, 79,9 % ≈ 1150.
+    expect(eloFromAccuracy(66.7)).toBeGreaterThan(150);
+    expect(eloFromAccuracy(66.7)).toBeLessThan(400);
+    expect(eloFromAccuracy(79.9)).toBeGreaterThan(950);
+    expect(eloFromAccuracy(79.9)).toBeLessThan(1250);
+    expect(eloFromAccuracy(20)).toBe(100);
+    expect(eloFromAccuracy(100)).toBe(3000);
+  });
+});
+
 describe('Elo estimé', () => {
   it('suit la perte moyenne et reste borné', async () => {
     const { eloFromAcpl } = await import('../src/chess/review');
@@ -127,13 +145,17 @@ describe('Elo estimé', () => {
     expect(eloFromAcpl(5000)).toBe(400);
   });
   it('ACPL et Elo par camp, stricts sur peu de coups', () => {
-    const moves = Array.from({ length: 16 }, (_, i) => ({
-      mover: (i % 2 ? 'black' : 'white') as 'white' | 'black',
-      wcBefore: 0,
-      wcAfter: 0,
-      cpBefore: 0,
-      cpAfter: i % 2 ? 50 : -30, // les Blancs perdent 30 cp, les Noirs 50 cp par coup
-    }));
+    // Les Blancs perdent 30 cp, les Noirs 50 cp par coup (évaluations enchaînées).
+    const moves = Array.from({ length: 16 }, (_, i) => {
+      const x = 20 * Math.floor(i / 2);
+      return {
+        mover: (i % 2 ? 'black' : 'white') as 'white' | 'black',
+        wcBefore: 0,
+        wcAfter: 0,
+        cpBefore: i % 2 ? x - 30 : x,
+        cpAfter: i % 2 ? x + 20 : x - 30,
+      };
+    });
     const s = summarize(moves);
     expect(s.white.acpl).toBe(30);
     expect(s.black.acpl).toBe(50);
