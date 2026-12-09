@@ -17,6 +17,14 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg?v=2" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2" />
+    <script>
+      // Une seule adresse : www → chessknova.com, http → https (la progression
+      // est enregistrée par adresse ; deux adresses = deux progressions).
+      (function (l) {
+        if (l.hostname === 'www.chessknova.com' || (l.protocol === 'http:' && l.hostname === 'chessknova.com'))
+          l.replace('https://chessknova.com' + l.pathname + l.search + l.hash);
+      })(location);
+    </script>
     <title>Chessknova · Analyse d'échecs</title>
   </head>
   <body data-mode="analysis" data-view="home" data-screen="page">
