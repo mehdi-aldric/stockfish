@@ -31,9 +31,9 @@ export function detectDevice(): DeviceInfo {
   };
 }
 
-/** Sur mobile ou appareil modeste : lite par défaut (la complète reste à un toucher). */
+/** Version complète partout (téléphones compris) ; lite seulement sur appareil très modeste. */
 export function defaultPreference(d: DeviceInfo): Preference {
-  if (d.mobile || d.cores <= 2 || (d.memoryGb !== undefined && d.memoryGb < 4)) return 'lite';
+  if (d.cores <= 2 || (d.memoryGb !== undefined && d.memoryGb < 2)) return 'lite';
   return 'full';
 }
 

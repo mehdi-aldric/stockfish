@@ -18,8 +18,9 @@ describe('choix de la version du moteur', () => {
   it('au moins 1 thread', () => {
     expect(pickFlavor('lite', { ...desktop, cores: 1 }).threads).toBe(1);
   });
-  it('lite par défaut sur mobile', () => {
-    expect(defaultPreference({ ...desktop, mobile: true })).toBe('lite');
+  it('complète par défaut, téléphones compris', () => {
+    expect(defaultPreference({ ...desktop, mobile: true })).toBe('full');
+    expect(defaultPreference({ ...desktop, cores: 2 })).toBe('lite');
     expect(defaultPreference(desktop)).toBe('full');
   });
   it('chaîne de repli', () => {

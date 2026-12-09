@@ -77,7 +77,7 @@ export const DEFAULTS: Settings = {
   lichessUser: '',
   gamesSource: 'chesscom',
   autoImport: true,
-  v: 4,
+  v: 5,
 };
 
 /** Hash par défaut : 128 Mo, ou 64 Mo sur un appareil à moins de 4 Go de mémoire. */
@@ -108,6 +108,11 @@ export function loadSettings(): Settings {
       if ((s.v ?? 0) < 4) {
         if (s.boardTheme === 'wood') s.boardTheme = 'sky';
         s.v = 4;
+      }
+      // v4 → v5 : la version complète du moteur devient le défaut sur téléphone.
+      if ((s.v ?? 0) < 5) {
+        if (s.enginePref === 'lite') s.enginePref = null;
+        s.v = 5;
       }
       return s;
     }

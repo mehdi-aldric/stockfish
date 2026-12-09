@@ -93,6 +93,8 @@ const VIEW_TITLE: Record<View, string> = { home: 'Chessknova', review: 'Bilan', 
 type Tool = 'hand' | 'eraser' | Piece;
 /** Premier affichage : la pastille des onglets se pose sans animation. */
 let wasViewSet = false;
+/** Marque un chargement du moteur en cours (reste posée si l'app plante pendant). */
+const ENGINE_TRY_KEY = 'engine-try';
 
 interface Line {
   info: InfoLine;
@@ -2832,8 +2834,19 @@ export class App {
   private async loadEngine(pref: Preference): Promise<void> {
     if (this.loading) return;
     this.loading = true;
+    // Si le moteur complet a fait planter l'app au dernier lancement (mémoire
+    // insuffisante sur certains téléphones), on passe à la version lite.
+    const crashed = localStorage.getItem(ENGINE_TRY_KEY);
+    const fallbackNote: string[] = [];
+    if (crashed?.startsWith('full') && pref === 'full') {
+      pref = 'lite';
+      this.s.enginePref = 'lite';
+      this.save();
+      fallbackNote.push('Le moteur complet a fait planter l\u2019app sur cet appareil : version lite utilisée.');
+    }
+    localStorage.removeItem(ENGINE_TRY_KEY);
     const choice = pickFlavor(pref, this.device);
-    const notes = [...choice.notes];
+    const notes = [...fallbackNote, ...choice.notes];
     const tried = [choice.flavor, ...fallbacks(choice.flavor)];
     this.engineNotes = notes;
     for (const flavor of tried) {
@@ -2841,6 +2854,7 @@ export class App {
       try {
         this.download = { flavor, loaded: 0, total: 0, phase: 'download' };
         this.renderEngineHead();
+        localStorage.setItem(ENGINE_TRY_KEY, flavor);
         const le = await startEngine(
           flavor,
           choice.threads,
@@ -2862,9 +2876,11 @@ export class App {
         this.sentOptions.set('MultiPV', 3);
         this.sentOptions.set('Hash', this.s.hash);
         le.engine.newGame();
+        localStorage.removeItem(ENGINE_TRY_KEY);
         if (flavor !== choice.flavor) notes.push(`Repli automatique sur : ${FLAVOR_LABEL[flavor]}.`);
         break;
       } catch (e) {
+        localStorage.removeItem(ENGINE_TRY_KEY);
         notes.push(`Échec du chargement « ${FLAVOR_LABEL[flavor]} » : ${(e as Error).message}`);
       }
     }
