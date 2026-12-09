@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Elo de la partie aux échecs : comment l’estimer · Chessknova</title>
+    <meta name="description" content="Comment estimer l’Elo d’une partie d’échecs à partir de la précision ? Méthode, repères précision → Elo, et pourquoi le chiffre varie entre Chess.com et les autres outils." />
+    <link rel="canonical" href="https://chessknova.com/elo-partie-echecs" />
+    <meta name="theme-color" content="#fcf5e4" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Chessknova" />
+    <meta property="og:url" content="https://chessknova.com/elo-partie-echecs" />
+    <meta property="og:title" content="Estimer son Elo sur une partie" />
+    <meta property="og:description" content="L’Elo de la partie : ce qu’il mesure, comment il est estimé et comment t’en servir pour progresser." />
+    <meta property="og:image" content="https://chessknova.com/icons/icon-512.png" />
+    <meta property="og:locale" content="fr_FR" />
+    <link rel="icon" href="/icons/icon.svg?v=2" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/satoshi-900.woff2" as="font" type="font/woff2" crossorigin />
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "Estimer son Elo sur une partie",
+      "inLanguage": "fr",
+      "url": "https://chessknova.com/elo-partie-echecs",
+      "publisher": {
+        "@type": "Organization",
+        "name": "Chessknova",
+        "url": "https://chessknova.com/"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "L’Elo de la partie change-t-il mon classement ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non. C’est seulement une estimation du niveau de jeu sur une partie. Ton classement officiel reste celui de Chess.com ou de Lichess."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Pourquoi mon Elo de partie est très différent de mon classement ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Une seule partie est très variable : une gaffe ou une série de bons coups suffisent à faire bouger l’estimation de plusieurs centaines de points."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Est-ce le même calcul que le classement de partie de Chess.com ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non, Chess.com ne publie pas sa méthode. Notre courbe a été étalonnée sur leurs chiffres pour donner des valeurs comparables."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Pourquoi mon Elo de partie est proche de mon classement sur une partie courte ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Quand peu de coups ont été joués hors ouverture, l’estimation est volontairement ramenée vers ton classement réel, pour éviter les chiffres absurdes."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Comment obtenir l’Elo de ma partie ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Importe ta partie dans Chessknova : l’Elo de la partie des deux joueurs s’affiche en bas du bilan."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+    <style>
+      @font-face { font-family: 'Satoshi'; src: url('/fonts/satoshi-900.woff2') format('woff2'); font-weight: 800 900; font-display: swap; }
+      @font-face { font-family: 'Satoshi'; src: url('/fonts/satoshi-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+      @font-face { font-family: 'Plus Jakarta Sans'; src: url('/fonts/plus-jakarta-sans.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+      :root {
+        --bg: #fcf5e4; --surface: #fffcf4; --surface-2: #f3ead5; --text: #151312; --muted: #6e6657; --border: #e8ddc4;
+        --display: 'Satoshi', 'Plus Jakarta Sans', system-ui, sans-serif; --body: 'Plus Jakarta Sans', system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #151312; --surface: #1e1b18; --surface-2: #27241f; --text: #fcf5e4; --muted: #b3aa96; --border: #34302a; }
+        .cta { background: var(--text) !important; color: var(--bg) !important; }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 400 17px/1.65 var(--body); }
+      a { color: inherit; }
+      .wrap { max-width: 680px; margin: 0 auto; padding: 0 20px; }
+      header { display: flex; align-items: center; justify-content: space-between; padding: 16px 0; }
+      .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; font: 900 21px/1 var(--display); letter-spacing: -0.03em; }
+      .mark { width: 22px; height: 30px; color: var(--text); }
+      .top-cta { font: 700 14px/1 var(--display); padding: 11px 16px; border-radius: 999px; background: var(--surface-2); text-decoration: none; }
+      h1 { font: 900 clamp(32px, 8vw, 46px)/1.05 var(--display); letter-spacing: -0.035em; margin: 28px 0 14px; }
+      h2 { font: 900 26px/1.15 var(--display); letter-spacing: -0.03em; margin: 44px 0 10px; }
+      h3 { font: 800 19px/1.25 var(--display); letter-spacing: -0.02em; margin: 22px 0 4px; }
+      .lead { font-size: 19px; color: var(--muted); margin: 0 0 22px; }
+      .cta { display: inline-flex; align-items: center; gap: 10px; background: #151312; color: #fcf5e4; text-decoration: none; font: 800 17px/1 var(--display); padding: 17px 26px; border-radius: 999px; box-shadow: 0 10px 24px -12px rgb(21 19 18 / 0.5); }
+      .cta svg { width: 18px; height: 18px; }
+      .note { font-size: 14px; color: var(--muted); margin-top: 10px; }
+      .steps { list-style: none; padding: 0; margin: 18px 0 0; counter-reset: s; display: grid; gap: 12px; }
+      .steps li { counter-increment: s; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px 16px 62px; position: relative; }
+      .steps li::before { content: counter(s); position: absolute; left: 16px; top: 16px; width: 32px; height: 32px; border-radius: 50%; background: var(--text); color: var(--bg); display: grid; place-items: center; font: 900 16px/1 var(--display); }
+      .steps b { font-family: var(--display); font-weight: 800; }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 18px; margin: 18px 0; }
+      .card small { display: block; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; margin-bottom: 8px; }
+      table { width: 100%; border-collapse: collapse; font-size: 15px; }
+      td, th { padding: 7px 4px; text-align: left; }
+      th { font: 800 15px/1.2 var(--display); }
+      td.n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+      tr + tr td { border-top: 1px solid var(--border); }
+      .q { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font: 800 11px/1 var(--display); margin-right: 8px; vertical-align: -5px; }
+      .big { font: 900 30px/1 var(--display); letter-spacing: -0.03em; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .grid2 > div { background: var(--surface-2); border-radius: 16px; padding: 14px; }
+      details { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 18px; margin: 10px 0; }
+      summary { cursor: pointer; font: 800 17px/1.3 var(--display); list-style: none; }
+      summary::-webkit-details-marker { display: none; }
+      summary::after { content: '+'; float: right; font-weight: 900; }
+      details[open] summary::after { content: '–'; }
+      details p { margin: 10px 0 0; color: var(--muted); }
+      .final { text-align: center; padding: 34px 0 10px; }
+      .guides { display: grid; gap: 8px; margin-top: 14px; }
+      .guides a { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 16px; text-decoration: none; font: 800 16px/1.3 var(--display); }
+      .guides a::after { content: ' →'; }
+      .muted { color: var(--muted); }
+      footer { color: var(--muted); font-size: 14px; padding: 36px 0 48px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/"><svg class="mark" viewBox="356 234 540 742" aria-hidden="true"><g transform="translate(0,1254) scale(.1,-.1)" fill="currentColor"><path d="M5727 10073 c2 -16 19 -142 38 -281 19 -138 38 -285 41 -325 l5 -72 -228 -180 c-125 -99 -354 -282 -508 -406 -309 -250 -295 -233 -340 -394 -61 -215 -104 -278 -420 -620 -474 -511 -528 -571 -544 -595 -13 -19 -17 -57 -19 -190 -5 -246 -29 -214 285 -381 179 -95 273 -139 295 -139 44 0 254 97 279 129 11 14 44 75 73 136 146 307 462 476 1005 540 230 27 357 81 483 207 113 113 200 271 246 448 28 106 37 62 29 -144 -10 -241 -45 -374 -159 -598 -138 -273 -281 -443 -863 -1023 -271 -271 -505 -513 -568 -590 -424 -512 -568 -974 -456 -1465 26 -111 67 -248 78 -254 4 -3 34 27 67 67 842 1026 2030 1770 3344 2095 l155 39 7 54 c10 86 9 354 -2 521 -75 1114 -584 2048 -1560 2865 -182 152 -743 583 -759 583 -4 0 -6 -12 -4 -27z m6 -1495 c-168 -278 -151 -263 -437 -403 -144 -71 -257 -134 -300 -167 -119 -92 -114 -89 -87 -43 13 22 49 83 79 135 124 214 110 202 387 345 181 94 268 146 373 226 36 27 67 49 68 49 2 0 -35 -64 -83 -142z M6550 9624 c0 -1 46 -37 103 -80 1038 -791 1591 -1695 1749 -2858 24 -174 32 -657 15 -906 l-7 -115 51 105 c342 704 405 1433 183 2122 -278 862 -858 1398 -1799 1663 -112 32 -295 75 -295 69z M7800 5584 c-1494 -362 -2471 -920 -3124 -1784 l-87 -115 840 -3 c462 -1 1221 -1 1687 0 l847 3 -59 44 c-32 25 -116 101 -185 170 -179 178 -273 328 -327 523 -24 89 -23 327 2 418 73 265 281 525 604 755 82 59 89 59 -198 -11z M4235 3462 c-16 -11 -153 -144 -304 -298 l-274 -279 2598 -3 c1429 -1 2600 0 2603 3 6 6 -532 555 -567 577 -42 28 -4010 27 -4056 0z"/></g></svg><span>Chessknova</span></a>
+        <a class="top-cta" href="/">Ouvrir l'app</a>
+      </header>
+      <main>
+        <h1>Estimer son Elo sur une partie</h1>
+        <p class="lead">Ton classement dit ton niveau moyen. L’Elo de la partie dit à quel niveau tu as joué aujourd’hui. Voici comment il est estimé, ce que valent ces chiffres et comment t’en servir.</p>
+        <a class="cta" href="/"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Estimer l’Elo de ma partie</a>
+        <p class="note">Gratuit · sans compte · en français · ordinateur et téléphone</p>
+
+        <h2>Ce que veut dire « Elo de la partie »</h2>
+        <p>Ton classement Elo résume des centaines de parties. L’Elo de la partie, lui, répond à une autre question : <em>à quel niveau as-tu joué aujourd’hui, sur cette partie précise ?</em> C’est une estimation, calculée à partir de la qualité de tes coups.</p>
+        <p>Un joueur classé 800 peut jouer une partie à 1200 un jour de forme, puis une partie à 400 le lendemain. Ces écarts sont normaux : c’est la moyenne sur plusieurs parties qui compte.</p>
+
+        <h2>Comment Chessknova l’estime</h2>
+        <h3>1. La précision d’abord</h3>
+        <p>Chaque coup est comparé au meilleur coup de Stockfish, puis on calcule ta précision sur la partie (voir notre <a href="/precision-echecs">guide sur la précision</a>).</p>
+        <h3>2. Une courbe précision → Elo</h3>
+        <p>Plus la précision est haute, plus l’Elo estimé est élevé. Notre courbe a été étalonnée sur de vraies parties Chess.com : la moyenne des estimations correspond au classement réel des joueurs, et elle retombe sur les « classements de partie » affichés par Chess.com. Par exemple, une précision d’environ 67 % donne un Elo de partie autour de 300, et 80 % autour de 1100.</p>
+        <h3>3. Prudence sur les parties courtes</h3>
+        <p>Une partie de 12 coups sans erreur ne prouve pas que tu joues comme un maître. Quand peu de coups ont été joués hors ouverture, l’estimation est ramenée vers ton classement réel. Plus la partie est longue, plus elle compte.</p>
+        <h3>4. Les coups théoriques ne comptent pas</h3>
+        <p>Jouer une ouverture apprise par cœur ne dit pas grand-chose de ton niveau. Les coups répertoriés dans la base d’ouvertures sont donc exclus de l’estimation.</p>
+
+        <div class="card">
+          <small>Repères indicatifs (courbe Chessknova)</small>
+          <table>
+            <tr><th>Précision</th><th style="text-align:right">Elo de la partie</th></tr>
+            <tr><td>64 % et moins</td><td class="n">≈ 100</td></tr>
+            <tr><td>70 %</td><td class="n">≈ 470</td></tr>
+            <tr><td>80 %</td><td class="n">≈ 1 070</td></tr>
+            <tr><td>85 %</td><td class="n">≈ 1 370</td></tr>
+            <tr><td>90 %</td><td class="n">≈ 1 950</td></tr>
+            <tr><td>95 %</td><td class="n">≈ 2 600</td></tr>
+          </table>
+        </div>
+
+        <h2>Pourquoi les sites ne donnent pas le même chiffre</h2>
+        <p>Il n’existe pas de formule officielle de l’Elo d’une partie. Chess.com calcule son « classement de partie » à sa façon, d’autres outils à la leur. Les écarts peuvent atteindre plusieurs centaines de points sur une même partie, surtout aux petits niveaux, où quelques coups suffisent à faire basculer l’estimation.</p>
+        <p>Le plus utile n’est pas le chiffre exact d’une partie, mais la tendance : si ton Elo de partie moyen monte semaine après semaine, tu progresses.</p>
+
+        <h2>Comment t’en servir</h2>
+        <p><b>Compare tes parties entre elles.</b> Tes meilleures et tes pires parties ont souvent des points communs : la cadence, l’heure, la fatigue, l’ouverture jouée.</p>
+        <p><b>Regarde au-delà du résultat.</b> Une défaite à 1300 contre un adversaire plus fort vaut parfois mieux qu’une victoire à 600 contre un adversaire qui a tout donné.</p>
+        <p><b>Suis ta progression.</b> Chessknova garde l’historique de tes bilans pour te montrer l’évolution de ta précision et de ton niveau de jeu.</p>
+
+        <h2>Questions fréquentes</h2>
+<details><summary>L’Elo de la partie change-t-il mon classement ?</summary><p>Non. C’est seulement une estimation du niveau de jeu sur une partie. Ton classement officiel reste celui de Chess.com ou de Lichess.</p></details>
+<details><summary>Pourquoi mon Elo de partie est très différent de mon classement ?</summary><p>Une seule partie est très variable : une gaffe ou une série de bons coups suffisent à faire bouger l’estimation de plusieurs centaines de points.</p></details>
+<details><summary>Est-ce le même calcul que le classement de partie de Chess.com ?</summary><p>Non, Chess.com ne publie pas sa méthode. Notre courbe a été étalonnée sur leurs chiffres pour donner des valeurs comparables.</p></details>
+<details><summary>Pourquoi mon Elo de partie est proche de mon classement sur une partie courte ?</summary><p>Quand peu de coups ont été joués hors ouverture, l’estimation est volontairement ramenée vers ton classement réel, pour éviter les chiffres absurdes.</p></details>
+<details><summary>Comment obtenir l’Elo de ma partie ?</summary><p>Importe ta partie dans Chessknova : l’Elo de la partie des deux joueurs s’affiche en bas du bilan.</p></details>
+        <div class="final">
+          <h2 style="margin-top:0">Prêt à voir ta dernière partie autrement ?</h2>
+          <a class="cta" href="/"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>Estimer l’Elo de ma partie</a>
+        </div>
+        <h2>Autres guides</h2>
+        <nav class="guides">
+<a href="/analyse-partie-echecs">Analyser sa partie d’échecs gratuitement</a>
+<a href="/precision-echecs">La précision aux échecs, expliquée</a>
+<a href="/exercices-echecs">Exercices d’échecs par thème</a>
+<a href="/analyse-chess-com-lichess">Analyser ses parties Chess.com et Lichess</a>
+        </nav>
+      </main>
+      <footer>Chessknova · analyse d’échecs avec Stockfish 19 · <a href="/">chessknova.com</a></footer>
+    </div>
+  </body>
+</html>
