@@ -1,0 +1,9 @@
+// Déploiement Cloudflare (Workers + fichiers statiques) : le site construit
+// dans dist/ est servi tel quel ; les en-têtes viennent de public/_headers.
+{
+  "name": "chessknova",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}

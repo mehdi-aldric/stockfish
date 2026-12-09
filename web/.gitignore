@@ -7,3 +7,4 @@ public/engine
 public/openings.json
 test-results/
 playwright-report/
+.wrangler
