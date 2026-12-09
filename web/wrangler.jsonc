@@ -3,6 +3,8 @@
 {
   "name": "chessknova",
   "compatibility_date": "2026-12-01",
+  // Adresse gratuite chessknova.<compte>.workers.dev activée à chaque déploiement.
+  "workers_dev": true,
   "assets": {
     "directory": "./dist"
   }
