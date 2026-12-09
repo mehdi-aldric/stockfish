@@ -74,10 +74,14 @@ interface FileInfo {
   file: string;
   size: number;
 }
+export interface WasmInfo extends FileInfo {
+  /** Gros fichiers : morceaux à recoller dans l'ordre (limite de taille des hébergeurs). */
+  parts?: FileInfo[];
+}
 export interface Manifest {
   version: string;
   build: string;
-  flavors: Record<Flavor, { js: FileInfo; wasm: FileInfo }>;
+  flavors: Record<Flavor, { js: FileInfo; wasm: WasmInfo }>;
 }
 
 const BASE = import.meta.env?.BASE_URL ?? '/';
@@ -131,6 +135,19 @@ export async function loadWasm(f: Flavor, onProgress?: Progress): Promise<Blob> 
     });
   }
 
+  const parts = m.flavors[f].wasm.parts;
+  if (parts?.length) {
+    const blob = await fetchParts(m, parts, total, onProgress);
+    if (cache) {
+      try {
+        await cache.put(url, new Response(blob, { headers: { 'Content-Type': 'application/wasm' } }));
+      } catch {
+        /* quota dépassé : on garde le fichier en mémoire seulement */
+      }
+    }
+    return blob;
+  }
+
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`Téléchargement du moteur impossible (HTTP ${res.status})`);
 
@@ -152,6 +169,29 @@ export async function loadWasm(f: Flavor, onProgress?: Progress): Promise<Blob> 
   const chunks: Uint8Array[] = [];
   await countBytes(res.body, total, onProgress, chunks);
   return new Blob(chunks as BlobPart[], { type: 'application/wasm' });
+}
+
+/** Télécharge les morceaux en parallèle et les recolle dans l'ordre. */
+async function fetchParts(m: Manifest, parts: FileInfo[], total: number, onProgress?: Progress): Promise<Blob> {
+  const loaded = parts.map(() => 0);
+  const report = () => onProgress?.(Math.min(total, loaded.reduce((s, x) => s + x, 0)), total);
+  const blobs = await Promise.all(
+    parts.map(async (p, i) => {
+      const res = await fetch(`${BASE}engine/${p.file}?v=${m.version}`);
+      if (!res.ok || !res.body) throw new Error(`Téléchargement du moteur impossible (HTTP ${res.status})`);
+      const chunks: Uint8Array[] = [];
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded[i] += value.byteLength;
+        report();
+      }
+      return new Blob(chunks as BlobPart[]);
+    }),
+  );
+  return new Blob(blobs, { type: 'application/wasm' });
 }
 
 async function countBytes(
