@@ -4613,3 +4613,94 @@ dialog[open]::backdrop {
     display: none;
   }
 }
+
+/* ═════════════ Animation d'ouverture ═════════════ */
+/* Le cavalier apparaît, s'approche, recule, puis « Chessknova » se déroule à côté. */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  animation: splash-out 0.6s 2.3s ease both;
+}
+.splash-lock {
+  display: flex;
+  align-items: center;
+  color: var(--text);
+  animation: splash-gap 0.8s 1.05s cubic-bezier(0.3, 1.2, 0.5, 1) both;
+}
+.splash-mark {
+  width: 50px;
+  height: 69px;
+  flex: none;
+  animation: splash-mark 1.7s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+.splash-word {
+  font: 900 34px/1.15 var(--font-display);
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 0;
+  animation: splash-word 0.8s 1.08s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.splash-word span {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(0.35em);
+  animation: splash-letter 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(1.15s + var(--i) * 45ms);
+}
+#splash.skip {
+  animation: splash-out 0.25s ease both;
+}
+@keyframes splash-mark {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+    filter: blur(6px);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.14);
+    filter: blur(0);
+  }
+  60% {
+    transform: scale(0.82);
+  }
+  100% {
+    transform: scale(0.72);
+  }
+}
+@keyframes splash-gap {
+  from {
+    gap: 0;
+  }
+  to {
+    gap: 8px;
+  }
+}
+@keyframes splash-word {
+  to {
+    max-width: 230px;
+  }
+}
+@keyframes splash-letter {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes splash-out {
+  to {
+    opacity: 0;
+    transform: scale(1.04);
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #splash {
+    display: none;
+  }
+}

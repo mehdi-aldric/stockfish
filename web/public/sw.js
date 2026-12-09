@@ -7,7 +7,7 @@
  * - Chaque réponse reçoit COOP/COEP : même si l'hébergeur oublie ces en-têtes,
  *   la page devient « crossOriginIsolated » (Stockfish multi-thread).
  */
-const CACHE = 'app-v43';
+const CACHE = 'app-v44';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', event => {

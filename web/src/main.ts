@@ -5,6 +5,19 @@ import { App } from './app';
 
 new App().start();
 
+// Animation d'ouverture : un tap la passe ; on la retire du DOM une fois finie.
+const splash = document.getElementById('splash');
+if (splash) {
+  const done = () => splash.remove();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done();
+  else {
+    splash.addEventListener('animationend', e => {
+      if (e.target === splash) done();
+    });
+    splash.addEventListener('pointerdown', () => splash.classList.add('skip'), { once: true });
+  }
+}
+
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     const hadController = !!navigator.serviceWorker.controller;

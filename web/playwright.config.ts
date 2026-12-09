@@ -16,6 +16,8 @@ export default defineConfig({
     baseURL: 'http://localhost:4174',
     trace: 'off',
     serviceWorkers: 'block',
+    // Pas d'animation d'ouverture pendant les tests.
+    reducedMotion: 'reduce',
   },
   webServer: {
     command: 'npx vite preview --port 4174 --strictPort --bypass-lock',
